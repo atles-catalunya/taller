@@ -44,7 +44,7 @@ async function openRecord(k,want=false){
  }
  if(edit){draft.origin=clone(base);draft.record=next}
  }
- r=draft.record;pts=draft.pts||[];zoneIndex=draft.zoneIndex??null;undoStack=[];redoStack=[];lastGroup='';lastState=snapshot();viewMemory=null;tab=0;dirty=false;epoch=+base.year>1750?'1903':'1700';$('landing').hidden=true;$('workspace').hidden=false;document.querySelector('footer').hidden=false;$('back').href=new URL('#'+r.code,catalogue).href;render();buttons();
+ r=draft.record;pts=draft.pts||[];zoneIndex=draft.zoneIndex??null;chosenCity=draft.pickerCity||r.zones[zoneIndex]?.city||'';undoStack=[];redoStack=[];lastGroup='';lastState=snapshot();viewMemory=null;tab=0;dirty=false;epoch=+base.year>1750?'1903':'1700';$('landing').hidden=true;$('workspace').hidden=false;document.querySelector('footer').hidden=false;$('back').href=new URL('#'+r.code,catalogue).href;render();buttons();
  info(edit?(shared?'Reserva activa · 15 min després d’exportar':'Edició local · Només es publica després de revisar la proposta'):want?'Fitxa reservada o servei no disponible · Només lectura':'Consulta pública · Versió publicada');
 }
 function button(box,text,fn,cls=''){let b=document.createElement('button');b.textContent=text;b.onclick=fn;b.className=cls;$(box).append(b);return b}
@@ -60,9 +60,11 @@ function proof(){
  button('proof','Aplica la primera font als camps buits',()=>{let s=draft.evidence[changed()[0]];if(s)for(let k of changed())draft.evidence[k]||=s;save();proof()})
 }
 function render(){
+ hideLens();if(tab===3&&!isMap())tab=0;
  $('editState').textContent=edit?'Edició':'Lectura';$('title').textContent=r.title;$('code').textContent=id+' · '+r.code;$('docname').textContent=r.title;
  for(let k of ['send','importBtn'])$(k).hidden=!edit;
  $('tabs').replaceChildren();['Fitxa','Edificis','Indret','Superposició','Text','Historial'].forEach((t,i)=>{
+ if(i===3&&!isMap())return;
  let b=button('tabs',t,()=>{tab=i;render()},tab===i?'active':'');b.setAttribute('aria-pressed',String(tab===i));
  const paths=['M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8','M4 10l8-6 8 6v10H4z M9 20v-7h6v7','M12 21s7-6 7-12a7 7 0 1 0-14 0c0 6 7 12 7 12z M12 7a2 2 0 1 0 0 4 2 2 0 1 0 0-4','M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4','M4 5h16 M12 5v14 M8 19h8','M3 12a9 9 0 1 0 3-7 M3 4v6h6 M12 7v6l4 2'];
  let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke-width','1.6');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');let path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[i]);svg.append(path);b.prepend(svg);
@@ -88,6 +90,7 @@ function scan(){
  photo=L.imageOverlay(assets[id]||r.image,bounds).addTo(map);photo.on('error',()=>msg('No s’ha pogut obrir la digitalització.'));
  layer=L.layerGroup().addTo(map);button('tools','Enquadra',()=>map.fitBounds(bounds));button('tools','Mostra o amaga àrees',()=>map.hasLayer(layer)?map.removeLayer(layer):layer.addTo(map));
  if(tab===1){
+ const zoom=button('tools','Lupa · '+(magnify?magnify+'×':'No'),()=>{magnify=({0:2,2:4,4:8,8:0})[magnify];hideLens();zoom.textContent='Lupa · '+(magnify?magnify+'×':'No')});
  $('form').innerHTML='<b>Contorns de la làmina</b>';
  if(edit){
  $('form').insertAdjacentHTML('beforeend','<p class="zone-help">Fes doble clic sobre un contorn per editar-lo. Per dibuixar-ne un de nou, prem «Nou contorn».</p><div id="zoneList"></div><div id="zoneEditor"></div>');
@@ -104,19 +107,20 @@ function valid(p){
 }
 const ll=([x,y])=>[-y,x];
 function zoneEditor(){
- let host=$('zoneEditor');if(!host)return;host.replaceChildren();if(zoneIndex===null)return;
- host.innerHTML='<hr><label>Edifici<input id="building" list="names" placeholder="Nom de l’edifici"></label><label>Wikidata (opcional)<input id="buildingQ" placeholder="Q…"></label><div class="row" id="actions"></div><p class="zone-help">Clic per afegir vèrtexs. Arrossega un punt per moure’l. Doble clic sobre un vèrtex per treure’l.</p>';
+ hideLens();let host=$('zoneEditor');if(!host)return;host.replaceChildren();if(zoneIndex===null)return;
+ host.innerHTML='<hr><label>Edifici<input id="building" placeholder="Nom de l’edifici"></label><label>Wikidata (opcional)<input id="buildingQ" placeholder="Q…"></label><div class="row" id="actions"></div><p class="zone-help">Clic per afegir vèrtexs. Arrossega un punt per moure’l. Doble clic sobre un vèrtex per treure’l.</p>';
  $('building').value=draft.name||'';$('buildingQ').value=draft.qid||'';
  for(let k of ['building','buildingQ'])$(k).oninput=()=>{draft[k==='building'?'name':'qid']=$(k).value;save('zone-'+k)};
+ picker();
  button('actions','Desa el contorn',()=>{let name=draft.name.trim(),qid=draft.qid.trim();if(!name||pts.length<3||!valid(pts)||qid&&!/^Q[1-9]\d*$/.test(qid))return msg('Comprova el nom i el polígon sense creuaments.');
- let z={...(zoneIndex>=0?r.zones[zoneIndex]:{}),name,qid,points:clone(pts)};if(zoneIndex>=0)r.zones[zoneIndex]=z;else r.zones.push(z);
+ let z={...(zoneIndex>=0?r.zones[zoneIndex]:{}),name,qid,...(cityOfSheet()?{city:cityOfSheet()}:{}),points:clone(pts)};if(zoneIndex>=0)r.zones[zoneIndex]=z;else r.zones.push(z);
  pts=[];zoneIndex=null;draft.name='';draft.qid='';save();zones();zoneEditor();draw();proof();msg('Contorn desat.')},'primary');
  button('actions','Cancel·la',()=>{zoneIndex=null;pts=[];draft.name='';draft.qid='';save();zones();zoneEditor();draw()});
 }
 function selectZone(i,name=''){
  if(!edit)return;if(zoneIndex===i&&i>=0)return;
  if(zoneIndex!==null&&pts.length&&!confirm('Vols abandonar el contorn que estàs ajustant?'))return;
- let z=i>=0?r.zones[i]:null;zoneIndex=i;pts=clone(z?.points||[]);draft.name=z?.name||name;draft.qid=z?.qid||'';save();
+ let z=i>=0?r.zones[i]:null;chosenCity=z?.city||draft.pickerCity||"";zoneIndex=i;pts=clone(z?.points||[]);draft.name=z?.name||name;draft.qid=z?.qid||'';save();
  if(tab!==1){tab=1;render()}else{zones();zoneEditor();draw()}
 }
 function zones(){
@@ -210,4 +214,93 @@ async function start(){
   data[payload.id]=payload.record;await openRecord(payload.id,true);
  }catch(e){$('landing').querySelector('h2').textContent='No s’ha pogut obrir la fitxa';$('landing').querySelector('p').textContent=e.message+' Comprova la configuració del catàleg i torna-ho a provar.'}
 }
+const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const isMap=()=>/^(planol|mapa|plan\b|city plan|harbour plan|regional map|map\b)/.test(clean(r.kind));
+let chosenCity='',magnify=4;
+function cityOfSheet(){
+ if(chosenCity)return chosenCity;
+ const explicit=r.depictedCity||r.municipality;
+ if(explicit)return explicit;
+ const title=clean(r.title),place=clean(r.place);
+ if(/territorial|regional/.test(clean(r.kind)))return '';
+ for(const s of [title,place]){
+  const t=/\btarrag(on|o)|\btarraco/.test(s),b=/\bbarcelon|\bbarcino/.test(s);
+  if(t&&b)return '';
+  if(t)return 'Tarragona';if(b)return 'Barcelona';
+ }
+ return r.code.startsWith('308019')?'Barcelona':'';
+}
+const types=['Esglésies i capelles','Convents i monestirs','Edificis civils i palaus','Arquitectura militar','Cultura i espectacles','Comerç i infraestructures','Monuments i espais públics','Altres edificis'];
+const cities={
+ Barcelona:[[0,1,2,7,8,11,31],[3,4,5,6,9,10],[16,17,18,20,29,30],[21,22,27],[12,13],[14,15,19,26,28],[23,24,25]].map(group=>group.map(i=>DB.names[i]).filter(Boolean)),
+ Tarragona:[['Catedral de Tarragona','Església de Sant Fructuós','Església de Sant Llorenç','Església de Sant Miquel del Pla'],['Convent de Sant Francesc de Tarragona','Convent de Sant Domènec de Tarragona'],['Palau Arquebisbal de Tarragona','Casa de la Ciutat de Tarragona','Casa Castellarnau'],['Muralles de Tarragona','Fortí de la Reina','Fortí de Sant Jordi','Torre de les Monges'],['Teatre Metropol','Teatre romà de Tarragona'],['Port de Tarragona','Aqüeducte de les Ferreres','Mercat Central de Tarragona'],['Amfiteatre de Tarragona','Circ romà de Tarragona','Fòrum de la Colònia de Tarragona']]
+};
+function picker(){
+ const input=$('building'),city=cityOfSheet(),wrap=document.createElement('div');
+ wrap.id='cityPicker';input.parentElement.before(wrap);
+ wrap.innerHTML='<label>Ciutat representada<select id="town"><option value="">Tria la ciutat…</option></select></label><details id="places"><summary>Tria un edifici</summary><input id="findPlace" type="search" placeholder="Cerca per nom…" aria-label="Cerca per nom"><div id="branches"></div></details>';
+ const town=$('town'),menu=$('places'),list=$('branches');
+ for(const c of new Set([...Object.keys(cities),city].filter(Boolean)))town.add(new Option(c,c));
+ town.add(new Option('Una altra ciutat','other'));town.value=city;
+ town.onchange=()=>{
+  let next=town.value;
+  if(next==='other'){next=prompt('Nom de la ciutat')?.trim();if(!next){town.value=city;return}}
+  chosenCity=next;draft.pickerCity=next;save('pickerCity');wrap.remove();picker();$('places').open=true;
+ };
+ const groups=(Object.hasOwn(cities,city)?cities[city]:[]).map(g=>[...g]);
+ const known=new Set(groups.flat().map(clean));
+ for(const z of r.zones)if(z.name&&!known.has(clean(z.name))&&(!z.city||z.city===city)&&(!chosenCity||z.city===city)){
+  (groups[7]??=[]).push(z.name);known.add(clean(z.name));
+ }
+ function populate(){
+  const term=clean($('findPlace').value);list.replaceChildren();
+  groups.forEach((g,i)=>{
+   const names=g.filter(v=>clean(v).includes(term)).sort((a,b)=>a.localeCompare(b,'ca'));
+   if(!names.length)return;
+   const branch=document.createElement('details'),head=document.createElement('summary');
+   head.textContent=types[i]+' · '+names.length;branch.append(head);branch.open=!!term||names.includes(input.value);
+   for(const value of names){
+    const b=document.createElement('button');b.type='button';b.textContent=value;
+    b.onclick=()=>{
+     const existing=r.zones.find(z=>z.name===value);
+     if(value!==input.value){$('buildingQ').value=existing?.qid||'';$('buildingQ').dispatchEvent(new Event('input',{bubbles:true}))}
+     input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));menu.open=false;input.focus();
+    };branch.append(b)
+   }list.append(branch)
+  });
+  if(!list.children.length)list.textContent='Pots escriure el nom al camp Edifici.';
+ }
+ $('findPlace').oninput=populate;populate();
+ menu.onkeydown=e=>{if(e.key==='Escape')menu.open=false};
+}
+const lens=document.createElement('canvas');lens.id='loupe';lens.width=lens.height=320;lens.hidden=true;lens.setAttribute('aria-hidden','true');document.body.append(lens);
+const hideLens=()=>lens.hidden=true;
+function loupe(e){
+ if(!magnify||tab!==1||zoneIndex===null||!photo||!edit)return hideLens();
+ const im=photo.getElement();if(!im.naturalWidth)return hideLens();
+ const rect=im.getBoundingClientRect(),x=e.clientX,y=e.clientY;
+ if(x<rect.left||y<rect.top||x>rect.right||y>rect.bottom)return hideLens();
+ const c=lens.getContext('2d'),z=2*magnify;
+ c.fillStyle='#202120';c.fillRect(0,0,320,320);
+ c.drawImage(im,160+(rect.left-x)*z,160+(rect.top-y)*z,rect.width*z,rect.height*z);
+ c.beginPath();for(const a of [-1,1]){c.moveTo(160+6*a,160);c.lineTo(160+32*a,160);c.moveTo(160,160+6*a);c.lineTo(160,160+32*a)}
+ c.lineWidth=6;c.strokeStyle='white';c.stroke();c.lineWidth=3;c.strokeStyle='#981619';c.stroke();
+ lens.style.left=Math.max(3,Math.min(innerWidth-168,x-82))+'px';
+ lens.style.top=(y>190?y-186:y+22)+'px';lens.hidden=false;
+}
+$('map').addEventListener('pointermove',loupe);
+for(const ev of ['pointerleave','pointercancel','wheel'])$('map').addEventListener(ev,hideLens);
+window.addEventListener('blur',hideLens);
+const extra=document.createElement('style');extra.textContent=`
+#cityPicker select,#places summary{display:block;box-sizing:border-box;width:100%;padding:8px;background:#303330;color:#eee;border:1px solid #505450;border-radius:5px;font:13px system-ui;cursor:pointer}
+#places summary:before{content:'▸  '}#places[open]>summary:before,#branches details[open]>summary:before{content:'▾  '}
+#places summary::-webkit-details-marker{display:none}
+#branches{max-height:245px;overflow:auto;font-size:12px}
+#branches summary{background:transparent;border:0;border-radius:0;border-bottom:1px solid #414441}
+#branches button{display:block;width:100%;text-align:left;padding:6px 8px 6px 20px;white-space:normal;border:0;background:transparent}
+#branches button:hover,#branches button:focus-visible{background:#484c48}
+#loupe{position:fixed;width:160px;height:160px;border:2px solid white;border-radius:50%;pointer-events:none;z-index:99999;background:#222}
+#loupe[hidden]{display:none!important}
+`;document.head.append(extra);
+
 start();
