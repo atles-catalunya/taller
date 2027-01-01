@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),clone=structuredClone,eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const fields={title:'Títol',year:'Any o interval',author:'Autoria o atribució',kind:'Tipologia',provider:'Institució',url:'Fitxa institucional',rights:'Drets declarats',qid:'Wikidata · QID de l’obra',notes:'Observacions',orig:'Transcripció original',ca:'Traducció al català',place:'Indret',role:'Funció',point:'Posició',zones:'Edificis',corners:'Ajust del plànol'};
+const fields={title:'Títol',year:'Any o interval',author:'Autoria o atribució',kind:'Tipologia',provider:'Institució',url:'Fitxa institucional',rights:'Drets declarats',qid:'Wikidata · QID de l’obra',notes:'Observacions',orig:'Transcripció original',ca:'Traducció al català',place:'Indret',role:'Funció',point:'Posició',zones:'Edificis',corners:'Ajust del plànol',genealogy:'Genealogia'};
 const data=DB.records||{}, catalogue=new URL(window.ATLES_CATALOGUE_URL||'https://atles.es/'), key='atles-taller-01-', session=crypto.randomUUID?.()||String(Math.random()),shared=location.pathname==='/shared',stored=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
 let zoneIndex=null,undoStack=[],redoStack=[],lastState=null,lastGroup='',lastTime=0,viewMemory=null;
 let id,r,base,edit=false,tab=0,map,layer,photo,pts=[],draft,epoch='1700',opacity=.52,handles=[],last,locked=false,dirty=false;
@@ -32,9 +32,9 @@ async function lease(action){
 setInterval(async()=>{if(edit&&shared&&!await lease('renew')){edit=false;render();info('Reserva perduda. Esborrany local conservat. Torna a entrar.')}},45000);
 async function openRecord(k,want=false){
  if(edit&&shared)await lease('release');
- id=k;base=data[id];edit=want&&await lease('start');
+ id=k;base=data[id];base.genealogy??=[];edit=want&&await lease('start');
  draft=edit&&stored(key+id)||{record:clone(base),pts:[],evidence:{},origin:clone(base)};
- if(!eq(draft.origin,base)){
+ draft.origin.genealogy??=[];draft.record.genealogy??=[];if(!eq(draft.origin,base)){
  let next=clone(base),conflicts=[];
  for(let k of Object.keys(fields))if(!eq(draft.record[k],draft.origin[k])&&!eq(draft.record[k],base[k])){
  if(!eq(draft.origin[k],base[k])||(['zones','corners'].includes(k)&&draft.origin.image!==base.image))conflicts.push(fields[k]);else next[k]=draft.record[k]}
@@ -60,14 +60,15 @@ function proof(){
  button('proof','Aplica la primera font als camps buits',()=>{let s=draft.evidence[changed()[0]];if(s)for(let k of changed())draft.evidence[k]||=s;save();proof()})
 }
 function render(){
+ closeFamily();
  hideLens();if(tab===3&&!isMap())tab=0;
  $('editState').textContent=edit?'Edició':'Lectura';$('title').textContent=r.title;$('code').textContent=id+' · '+r.code;$('docname').textContent=r.title;
  for(let k of ['send','importBtn'])$(k).hidden=!edit;
- $('tabs').replaceChildren();['Fitxa','Edificis','Indret','Superposició','Text','Historial'].forEach((t,i)=>{
+ $('tabs').replaceChildren();['Fitxa','Edificis','Indret','Superposició','Text','Historial','Genealogia'].forEach((t,i)=>{
  if(i===3&&!isMap())return;
  let b=button('tabs',t,()=>{tab=i;render()},tab===i?'active':'');b.setAttribute('aria-pressed',String(tab===i));
  const paths=['M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8','M4 10l8-6 8 6v10H4z M9 20v-7h6v7','M12 21s7-6 7-12a7 7 0 1 0-14 0c0 6 7 12 7 12z M12 7a2 2 0 1 0 0 4 2 2 0 1 0 0-4','M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4','M4 5h16 M12 5v14 M8 19h8','M3 12a9 9 0 1 0 3-7 M3 4v6h6 M12 7v6l4 2'];
- let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke-width','1.6');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');let path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[i]);svg.append(path);b.prepend(svg);
+ let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke-width','1.6');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');let path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[i]||'M9 3h6v5H9z M12 8v5 M5 16v-3h14v3 M2 16h6v5H2z M16 16h6v5h-6z');svg.append(path);b.prepend(svg);
  });
  $('form').replaceChildren();$('tools').replaceChildren();msg('');
  $('credit').innerHTML=link(r.url,r.provider||'Font')+' · '+link(r.rights,r.rights?'Drets de la font':'Drets per revisar')+' · '+esc(r.year||'Sense data');
@@ -78,7 +79,7 @@ function render(){
  if(tab===4&&!$('form').children.length)$('form').textContent='Pendent de transcripció';
  if(tab===5){$('form').textContent='Registre inicial del catàleg';for(const h of r.history||[]){let d=document.createElement('details');d.innerHTML='<summary>'+esc(h.date)+' · '+esc(h.author)+'</summary>';for(let c of h.changes)d.innerHTML+='<p>'+fields[c.key]+' · '+esc(c.source)+'</p><small style="overflow-wrap:anywhere">'+esc(JSON.stringify(c.before))+' → '+esc(JSON.stringify(c.after))+'</small>';$('form').prepend(d)}}
  if(map){if(map.options.crs===L.CRS.Simple&&map._loaded)viewMemory={center:map.getCenter(),zoom:map.getZoom()};map.remove()}photo=null;handles=[];layer=null;
- if(tab===2||tab===3)ground();else scan();
+ if(tab===6){map=null;family()}else if(tab===2||tab===3)ground();else scan();
  if(tab===0&&edit){let a=document.createElement('a');a.href='https://www.wikidata.org/wiki/Special:Search?search='+encodeURIComponent(r.title);a.target='_blank';a.rel='noopener';a.textContent='Cerca l’obra a Wikidata ↗';$('form').append(a)}
  proof();$('inspector').scrollTop=0;buttons();
 }
@@ -191,7 +192,7 @@ $('send').onclick=async()=>{
 $('importBtn').onclick=()=>$('file').click();$('file').onchange=async e=>{
  try{let p=JSON.parse(await e.target.files[0].text());if(p.id!==id||p.format!=='atles-1'||p.image!==base.image||p.code!==base.code)throw Error('Obre la fitxa de la mateixa digitalització.');
  let proposed=clone(r);for(let c of p.changes){let k=c.key;if(!Object.hasOwn(fields,k)||!eq(proposed[k],c.before)&&!eq(proposed[k],c.after))throw Error('Conflicte al camp '+k+'. Es conserva la versió local.');
- if(['zones','point','corners'].includes(k)){let pair=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite);if(!(k==='point'?c.after===null||pair(c.after):Array.isArray(c.after)&&(k==='zones'?c.after.every(z=>typeof z.name==='string'&&Array.isArray(z.points)&&z.points.every(pair)&&valid(z.points)):([0,4].includes(c.after.length)&&c.after.every(pair)))))throw Error('Geometria incorrecta')}else if(typeof c.after!=='string')throw Error('Valor incorrecte');proposed[k]=c.after}
+ if(k==='genealogy'){if(!Array.isArray(c.after)||!c.after.every(x=>x&&/^\d{20}$/.test(x.peer)&&Object.hasOwn(modes,x.mode)&&levels.includes(x.level)&&typeof x.note==='string'))throw Error('Genealogia incorrecta')}else if(['zones','point','corners'].includes(k)){let pair=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite);if(!(k==='point'?c.after===null||pair(c.after):Array.isArray(c.after)&&(k==='zones'?c.after.every(z=>typeof z.name==='string'&&Array.isArray(z.points)&&z.points.every(pair)&&valid(z.points)):([0,4].includes(c.after.length)&&c.after.every(pair)))))throw Error('Geometria incorrecta')}else if(typeof c.after!=='string')throw Error('Valor incorrecte');proposed[k]=c.after}
  r=proposed;for(let c of p.changes)draft.evidence[c.key]=String(c.source||'');save();render();info('Proposta incorporada a l’esborrany local.')
  }catch(err){alert(err.message)}finally{e.target.value=''}
 };
@@ -343,5 +344,128 @@ const extra=document.createElement('style');extra.textContent=`
 #loupe{position:fixed;width:160px;height:160px;border:2px solid white;border-radius:50%;pointer-events:none;z-index:99999;background:#222}
 #loupe[hidden]{display:none!important}
 `;document.head.append(extra);
+
+const modes={from:'B → A · B inspira A',to:'A → B · A inspira B',similar:'A ↔ B · Afinitat visual',common:'A ↔ B · Possible model comú'};
+const levels=['Possible','Probable','Documentada'];
+let panes=[],catalogueRows,sessionNo=0;
+function closeFamily(){
+ sessionNo++;panes.forEach(m=>m.remove());panes=[];$('pair')?.remove();$('map').style.display='';
+}
+const familyCSS=document.createElement('style');
+familyCSS.textContent=`
+#pair{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#414440;container-type:inline-size}
+#pair.vertical{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
+#pair section{display:flex;flex-direction:column;min-width:0;min-height:0;background:#1b1d1b}
+#pair .scan{flex:1;min-height:0;background:#111312}
+#pair header{display:block;height:auto;padding:8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px}
+#pair .row{padding:5px;flex-wrap:wrap}
+#pair button,#family button{font-size:12px;padding:6px}
+#pair button.on{border-color:#e2ae76;color:#ffd79e}
+#family select{width:100%;color:inherit;background:#303330;border:1px solid #505450;padding:8px;border-radius:4px}
+#family .results{overflow:auto;max-height:155px}
+#family .results button,#family .edge{display:block;width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere;margin:4px 0}
+#family .edge{padding:9px;border:1px solid #494d49;border-radius:5px;font-size:12px}
+#family .edge a{display:block;color:#ebc59a}
+#family small{display:block;margin:6px 0;color:#bbc2bb}
+#family #warn{color:#fac689}
+#tabs{overflow:auto;max-height:100%}
+`;
+document.head.append(familyCSS);
+async function family(){
+ const serial=sessionNo;
+ $('map').style.display='none';
+ const pair=document.createElement('div');pair.id='pair';$('view').append(pair);
+ button('tools','Canvia la disposició',()=>{pair.classList.toggle('vertical');panes.forEach(m=>m.invalidateSize())});
+ $('form').innerHTML='<div id="family"><b>Nodes de genealogia</b><label>B · Cerca una altra estampa<input id="lookup" type="search" placeholder="Títol, any, institució o codi"></label><div class="results" id="hits"></div><small id="chosen">Carregant el catàleg…</small><label>Relació<select id="direction"></select></label><label>Certesa<select id="certainty"></select></label><label>Indici visual o referència<textarea id="basis" rows="3" placeholder="Ex. Mateixa successió de torres i lletres de la llegenda"></textarea></label><small id="warn" role="status"></small><div id="commitEdge"></div><hr><div id="edges"></div></div>';
+ for(const [v,t] of Object.entries(modes))$('direction').add(new Option(t,v));$('direction').value='similar';
+ levels.forEach(v=>$('certainty').add(new Option(v,v)));
+ let A={code:r.code,title:r.title,year:r.year,image:r.image,size:r.size},B,rows=[],editID;
+ function side(letter){
+  const section=document.createElement('section');pair.append(section);
+  section.innerHTML='<header></header><div class="scan"></div><div class="row" id="bar'+letter+'"></div>';
+  const head=section.firstChild,area=section.children[1],bar='bar'+letter;
+  const m=L.map(area,{crs:L.CRS.Simple,minZoom:-8,maxZoom:6,zoomSnap:.1,attributionControl:false,doubleClickZoom:false});panes.push(m);
+  let record,bounds,first,box,region=null,drawing=false,loaded=false;
+  const fit=()=>{if(bounds)m.fitBounds(bounds,{padding:[6,6],animate:false})};
+  const whole=button(bar,'Full sencer',()=>set(null)),part=button(bar,'Fragment',()=>{set(null);drawing=true;part.classList.add('on');whole.classList.remove('on');area.style.cursor='crosshair';$('warn').textContent=letter+' · Marca dues cantonades oposades.'});
+  button(bar,'Enquadra',fit);
+  function paint(a,b){box?.remove();box=L.rectangle([[-a[1],a[0]],[-b[1],b[0]]],{interactive:false,color:letter==='A'?'#ffb15c':'#72deda',weight:2,fillOpacity:.12}).addTo(m)}
+  function set(v){
+   first=null;drawing=false;area.style.cursor='';region=v;box?.remove();box=null;
+   whole.classList.toggle('on',!v);part.classList.toggle('on',!!v);
+   part.textContent=v?'Fragment · '+v[2]+' × '+v[3]:'Fragment';
+   if(v)paint(v,[v[0]+v[2],v[1]+v[3]]);
+  }
+  function point(e){return [Math.round(e.latlng.lng),Math.round(-e.latlng.lat)].map((v,i)=>Math.max(0,Math.min(v,record.size[i])))}
+  m.on('mousemove',e=>{if(first)paint(first,point(e))});
+  m.on('click',e=>{
+   if(!drawing||!loaded)return;
+   const p=point(e);
+   if(!first){first=p;$('warn').textContent='Marca la cantonada oposada.';return}
+   const w=Math.abs(first[0]-p[0]),h=Math.abs(first[1]-p[1]);if(!w||!h)return;
+   set([Math.min(first[0],p[0]),Math.min(first[1],p[1]),w,h]);$('warn').textContent='';
+  });
+  const ro=new ResizeObserver(()=>m.invalidateSize());ro.observe(area);m.on('unload',()=>ro.disconnect());
+  return {load(d,v=null){
+   m.eachLayer(l=>l.remove());record=d;loaded=false;bounds=null;set(null);part.disabled=true;
+   head.title=head.textContent=letter+' · '+(d?[d.year,d.title].filter(Boolean).join(' · '):'Tria una estampa a l’inspector');
+   if(!d?.image||!d.size){if(d)head.textContent+=' · Sense imatge';return}
+   const [w,h]=d.size;bounds=[[-h,0],[0,w]];fit();
+   L.imageOverlay(d.image,bounds).on('load',()=>{if(record===d){loaded=true;part.disabled=false}}).on('error',()=>{if(record===d)head.textContent+=' · Imatge no disponible'}).addTo(m);
+   set(v);
+  },get region(){return region},get pending(){return drawing}};
+ }
+ const left=side('A'),right=side('B');left.load(A);right.load(null);
+ function choose(d,v=null){
+  B=d;right.load(d,v);$('hits').replaceChildren();$('lookup').value='';$('chosen').textContent='B · '+d.title+' · '+d.code;
+ }
+ function list(){
+  const host=$('edges');host.replaceChildren();
+  const local=r.genealogy||[];
+  const incoming=rows.flatMap(d=>(d.genealogy||[]).filter(e=>e.peer===r.code).map(e=>({...e,peer:d.code,incoming:true})));
+  host.textContent='Relacions · '+(local.length+incoming.length);
+  for(const e of [...local,...incoming]){
+   const d=rows.find(x=>x.code===e.peer),div=document.createElement('div');div.className='edge';host.append(div);
+   const mode=e.incoming?({to:'from',from:'to'}[e.mode]||e.mode):e.mode;
+   const a=document.createElement('a');a.href=new URL('#'+e.peer,catalogue);a.target='_blank';a.rel='noopener';a.textContent='B · '+(d?.title||e.peer)+' ↗';
+   div.append(a,document.createTextNode(modes[mode]+' · '+e.level+' · '+e.note));
+   const act=(txt,fn)=>{const b=document.createElement('button');b.textContent=txt;b.onclick=fn;div.append(b)};
+   if(d)act(e.incoming?'Compara':'Revisa',()=>{
+    left.load(A,e.incoming?e.other:e.here);choose(d,e.incoming?e.here:e.other);
+    $('direction').value=mode;$('certainty').value=e.level;$('basis').value=e.note;editID=e.id;
+    add.disabled=e.incoming||!edit;add.textContent=e.incoming?'Edita des de la fitxa B':'Actualitza la relació';$('inspector').scrollTop=0;
+   });
+   if(!e.incoming&&edit)act('Elimina',()=>{if(confirm('Elimina aquesta relació?')){r.genealogy=local.filter(v=>v.id!==e.id);persist('Eliminació · '+e.note)}});
+  }
+ }
+ function reset(){editID=null;B=null;left.load(A);right.load(null);$('chosen').textContent='Tria una estampa.';$('basis').value='';$('direction').value='similar';$('certainty').value=levels[0];add.disabled=!edit;add.textContent='Desa la relació';$('warn').textContent='';$('lookup').value='';$('hits').replaceChildren()}
+ function persist(reason){draft.evidence.genealogy=reason;save();proof();reset();list()}
+ const add=button('commitEdge','Desa la relació',()=>{
+  const warn=t=>$('warn').textContent=t;
+  if(!B||left.pending||right.pending)return warn('Tria B i completa els dos àmbits.');
+  const mode=$('direction').value,note=$('basis').value.trim(),level=$('certainty').value;
+  if(note.length<4)return warn('Descriu els indicis que justifiquen la relació.');
+  const edge={id:editID||crypto.randomUUID(),peer:B.code,here:left.region,other:right.region,peerImage:B.image||null,peerSize:B.size||null,mode,note,level};
+  const rest=(r.genealogy||[]).filter(v=>v.id!==editID);
+  if(rest.some(v=>v.peer===edge.peer&&eq(v.here,edge.here)&&eq(v.other,edge.other)))return warn('Ja existeix aquesta relació. Prem Revisa.');
+  if((mode==='from'&&+B.year>+A.year||mode==='to'&&+A.year>+B.year)&&+A.year&&+B.year&&!confirm('El model sembla posterior. Vols mantenir la direcció?'))return;
+  r.genealogy=[...rest,edge];persist(note);
+ },'primary');add.disabled=!edit;
+ button('commitEdge','Nova relació',reset);
+ list();
+ try{
+  const res=await fetch(new URL('iiif/catalogue.json',catalogue),{cache:'no-cache'});if(!res.ok)throw Error();
+  const db=await res.json();if(serial!==sessionNo)return;
+  rows=db.records.filter(d=>d.code!==A.code).map(d=>({...d,image:d.canvas?.image,size:d.canvas?[d.canvas.width,d.canvas.height]:null,search:clean([d.title,d.year,d.provider,d.code,d.id,d.typeCa].join(' '))}));
+  $('chosen').textContent=rows.length+' estampes disponibles';list();
+  const search=()=>{
+   const q=clean($('lookup').value).replace(/(\d)\.(?=\d)/g,'$1').trim();$('hits').replaceChildren();if(!q)return;
+   const hits=rows.filter(d=>q.split(/\s+/).every(t=>d.search.includes(t)));
+   for(const d of hits.slice(0,50))button('hits',[d.year,d.title,d.code].filter(Boolean).join(' · '),()=>choose(d));
+   if(!hits.length)$('hits').textContent='Cap resultat';
+   if(hits.length>50)$('chosen').textContent='Primers 50 resultats. Afina la cerca.';
+  };$('lookup').oninput=search;search();
+ }catch{if(serial===sessionNo)$('chosen').textContent='No s’ha pogut carregar el catàleg. Torna a obrir Genealogia.'}
+}
 
 start();
