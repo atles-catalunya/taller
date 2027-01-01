@@ -133,6 +133,7 @@ function zones(){
  for(let x of r.legacy)if(!r.zones.some(z=>z.name===x.name)&&!x.box)button('zoneList',x.name+' · sense contorn',()=>selectZone(-1,x.name),'item')
 }
 function draw(){
+ document.dispatchEvent(new Event('atles-contour'));
  if(!layer)return;layer.clearLayers();let style={color:'#e08163',weight:2,fillOpacity:.13,bubblingMouseEvents:false};
  r.zones.forEach((z,i)=>{if(tab===1&&zoneIndex===i)return;let t=document.createElement('span');t.textContent=z.name;let shape=L.polygon(z.points.map(ll),style).addTo(layer).bindTooltip(t);shape.on('dblclick',e=>{L.DomEvent.stopPropagation(e);selectZone(i);if(zoneIndex===i){map.fitBounds(z.points.map(ll),{padding:[70,70],maxZoom:2,animate:false});msg('Arrossega els vèrtexs del contorn.')}});shape.on('click',()=>{if(tab===1&&zoneIndex===null)msg('Doble clic per editar '+z.name)})});
  if(tab!==1||!edit||zoneIndex===null)return;
@@ -280,7 +281,7 @@ function picker(){
      const known=base.zones.find(z=>z.name===value);
      input.value=draft.name=draft.selection=value;
      $('buildingQ').value=draft.qid=known?.qid||'';
-     close();check();save();input.focus();close();
+     close();check();save();input.focus();close();document.dispatchEvent(new Event('atles-contour'));
      $('buildingQ').dispatchEvent(new Event('input',{bubbles:true}));
     };branch.append(b)
    }list.append(branch)
