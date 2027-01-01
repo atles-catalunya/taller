@@ -25,7 +25,7 @@ Exporta els canvis en JSON amb el codi estable, valor original, valor proposat i
 
 Les dues demostracions autònomes de la carpeta demos obren una sola obra cadascuna i tenen la digitalització inclosa. No formen part del desplegament de dist.
 
-Executa python3 build.py per regenerar el web. El servidor local opcional python3 server.py permet provar el sistema de reserves a /shared?record=CODI quan el catàleg configurat és accessible. Les reserves actives es renoven cada 45 segons, caduquen al cap de 3 minuts sense renovació, i duren 15 minuts després d'exportar. Són locals a la instància del servidor i es perden en reiniciar. GitHub Pages no executa el servidor Python. Encara no hi ha reserves distribuïdes ni autenticació de producció. No exposis el servidor de proves a internet.
+Executa python3 build.py per regenerar el web i copia dist/index.html i dist/config.js a l’arrel abans de publicar. El servidor local opcional python3 server.py permet provar el sistema de reserves a /shared?record=CODI quan el catàleg configurat és accessible. Les reserves actives es renoven cada 45 segons, caduquen al cap de 3 minuts sense renovació, i duren 15 minuts després d'exportar. Són locals a la instància del servidor i es perden en reiniciar. GitHub Pages no executa el servidor Python. Encara no hi ha reserves distribuïdes ni autenticació de producció. No exposis el servidor de proves a internet.
 
 ## Crèdits
 
