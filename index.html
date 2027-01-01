@@ -1148,7 +1148,9 @@ const lens=document.createElement('canvas');lens.id='loupe';lens.width=lens.heig
 const hideLens=()=>lens.hidden=true;
 function loupe(e){
  if(!magnify||tab!==1||zoneIndex===null||!photo||!edit)return hideLens();
- const im=photo.getElement();if(!im.naturalWidth)return hideLens();
+ showLoupe(e,photo.getElement())
+}
+function showLoupe(e,im){if(!magnify||!im?.naturalWidth)return hideLens();
  const rect=im.getBoundingClientRect(),x=e.clientX,y=e.clientY;
  if(x<rect.left||y<rect.top||x>rect.right||y>rect.bottom)return hideLens();
  const c=lens.getContext('2d'),z=2*magnify;
@@ -1215,7 +1217,12 @@ familyCSS.textContent=`
 #nodes button,.freeNode{position:relative;z-index:6}
 #nodes button b,.freeNode b{position:absolute;right:4px;top:4px;background:#202525;color:#eee;cursor:grab;padding:2px 6px;font-size:18px;border-radius:4px;touch-action:none}
 #pair .freeNode.current{border-color:#ffd49c}
-#finder{position:absolute;z-index:9;width:min(375px,96%);max-height:75%;overflow:auto;padding:10px;box-sizing:border-box;border:1px solid #737975;border-radius:9px;background:#282c2b}
+.scan{isolation:isolate}
+.scan .gpoint,.scan .gmid{border-radius:50%;background:#fff;border:2px solid #31291e;box-sizing:border-box;cursor:grab}
+.scan .gmid{background:#ffbd72;cursor:copy}
+#finder{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:2000;display:flex;flex-direction:column;}
+#finder[hidden]{display:none}
+#finder{width:min(375px,96%);max-height:75%;overflow:auto;padding:10px;box-sizing:border-box;border:1px solid #737975;border-radius:9px;background:#282c2b}
 #finder label{margin:0;padding:0;font-size:12px}#finder>button{position:absolute;right:6px;top:3px;border:none;background:none}
 #finder .results{max-height:190px;overflow:auto}
 #finder .results button{display:flex;width:100%;gap:9px;align-items:center;text-align:left;white-space:normal;background:none;border:0;border-top:1px solid #404544}
@@ -1238,6 +1245,11 @@ async function family(){
  for(const [v,t] of Object.entries(modes))$('direction').add(new Option(t,v));$('direction').value='similar';
  levels.forEach(v=>$('certainty').add(new Option(v,v)));
  let A={code:r.code,title:r.title,year:r.year,image:r.image,size:r.size},B,rows=[],editID;
+ const zoom=button('tools','Lupa · '+(magnify?magnify+'×':'No'),()=>{magnify=({0:2,2:4,4:8,8:0})[magnify];hideLens();zoom.textContent='Lupa · '+(magnify?magnify+'×':'No')});
+ function vertices(v){
+  if(Array.isArray(v[0]))return v;
+  const [x,y,w,h]=v;return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]
+ }
  function side(letter){
   const section=document.createElement('section');pair.append(section);
   section.innerHTML='<header></header><div class="scan"></div><div class="row" id="bar'+letter+'"></div>';
@@ -1248,11 +1260,43 @@ async function family(){
   const whole=button(bar,'Full sencer',()=>set(null)),part=button(bar,'Fragment',()=>{set(null);drawing=true;part.classList.add('on');whole.classList.remove('on');area.style.cursor='crosshair';$('warn').textContent=letter+' · Marca dues cantonades oposades.'});
   button(bar,'Enquadra',fit);
   function paint(a,b){box?.remove();box=L.rectangle([[-a[1],a[0]],[-b[1],b[0]]],{interactive:false,color:letter==='A'?'#ffb15c':'#72deda',weight:2,fillOpacity:.12}).addTo(m)}
+  const handles=L.layerGroup().addTo(m);
+  const inspect=e=>showLoupe(e,area.querySelector('img.leaflet-image-layer'));
+  area.addEventListener('pointermove',e=>{if(edit&&(drawing||region))inspect(e)});
+  for(const ev of ['pointerleave','pointercancel','wheel','pointerup'])area.addEventListener(ev,hideLens);
   function set(v){
+   hideLens();handles.clearLayers();handles.addTo(m);
    first=null;drawing=false;area.style.cursor='';region=v;box?.remove();box=null;
    whole.classList.toggle('on',!v);part.classList.toggle('on',!!v);
    part.textContent=v?'Fragment · '+v[2]+' × '+v[3]:'Fragment';
-   if(v)paint(v,[v[0]+v[2],v[1]+v[3]]);
+   if(!v)return;
+   const pts=clone(vertices(v)),color=letter==='A'?'#ffb15c':'#72deda';
+   if(Array.isArray(v[0]))part.textContent='Fragment · '+pts.length+' punts';
+   box=L.polygon(pts.map(ll),{interactive:false,color,weight:2,fillOpacity:.12}).addTo(m);
+   if(!edit)return;
+   function update(next){
+    const good=next.length>=3&&next.length<=512&&valid(next)&&new Set(next.map(String)).size===next.length;
+    $('warn').textContent=good?'':'Contorn invàlid. Evita els creuaments i els punts repetits.';
+    set(good?next:region);drawGraph()
+   }
+   function mark(p,mid){
+    const size=mid?10:14;
+    return L.marker(ll(p),{draggable:!mid,autoPan:false,zIndexOffset:mid?0:500,
+     title:mid?'Afegeix un punt':'Arrossega per moure · Doble clic per eliminar',
+     icon:L.divIcon({className:mid?'gmid':'gpoint',iconSize:[size,size]})}).addTo(handles)
+   }
+   pts.forEach((p,i)=>{
+    const q=pts[(i+1)%pts.length],mid=p.map((n,k)=>Math.round((n+q[k])/2));
+    mark(mid,true).on('click',()=>{const a=pts.slice();a.splice(i+1,0,mid);update(a)});
+    const pin=mark(p,false);
+    pin.on('dblclick',()=>update(pts.filter((_,j)=>i!==j)));
+    pin.on('drag',()=>{
+     const latlng=pin.getLatLng(),pos=m.latLngToContainerPoint(latlng),r=area.getBoundingClientRect();
+     inspect({clientX:r.left+pos.x,clientY:r.top+pos.y});
+     pts[i]=point({latlng});box.setLatLngs(pts.map(ll))
+    });
+    pin.on('dragend',()=>update(pts))
+   })
   }
   function point(e){return [Math.round(e.latlng.lng),Math.round(-e.latlng.lat)].map((v,i)=>Math.max(0,Math.min(v,record.size[i])))}
   m.on('mousemove',e=>{if(first)paint(first,point(e))});
@@ -1261,14 +1305,14 @@ async function family(){
    const p=point(e);
    if(!first){first=p;$('warn').textContent='Marca la cantonada oposada.';return}
    const w=Math.abs(first[0]-p[0]),h=Math.abs(first[1]-p[1]);if(!w||!h)return;
-   set([Math.min(first[0],p[0]),Math.min(first[1],p[1]),w,h]);$('warn').textContent='';if(letter==='A')finder();
+   set([Math.min(first[0],p[0]),Math.min(first[1],p[1]),w,h]);$('warn').textContent='';if(letter==='A'){if(!B)finder();else drawGraph()}
   });
   const ro=new ResizeObserver(()=>m.invalidateSize());ro.observe(area);m.on('unload',()=>ro.disconnect());
   return {drag(a,b,end){
    const rect=area.getBoundingClientRect(),convert=([x,y])=>point({latlng:m.containerPointToLatLng([x-rect.left,y-rect.top])});
    const [x,y]=convert(a),[u,v]=convert(b);
    if(!end){paint([x,y],[u,v]);return}
-   if(x!==u&&y!==v){set([Math.min(x,u),Math.min(y,v),Math.abs(x-u),Math.abs(y-v)]);$('warn').textContent='';finder()}
+   if(x!==u&&y!==v){set([Math.min(x,u),Math.min(y,v),Math.abs(x-u),Math.abs(y-v)]);$('warn').textContent='';if(!B)finder();else drawGraph()}
   },load(d,v=null){
    m.eachLayer(l=>l.remove());record=d;loaded=false;bounds=null;set(null);part.disabled=true;
    head.title=head.textContent=letter+' · '+(d?[d.year,d.title].filter(Boolean).join(' · '):'Tria una estampa a l’inspector');
@@ -1308,6 +1352,10 @@ async function family(){
  function loc(rect){
   const a=area.getBoundingClientRect(),p=pair.getBoundingClientRect();
   if(!A.size)return [a.width/2,a.height/2,0,0];
+  if(Array.isArray(rect?.[0])){
+   const xs=rect.map(p=>p[0]),ys=rect.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys);
+   rect=[x,y,Math.max(...xs)-x,Math.max(...ys)-y]
+  }
   const [x,y,w,h]=rect||[0,0,...A.size],pt=mapA.latLngToContainerPoint([-y,x]),s=mapA.getZoomScale(mapA.getZoom(),0);
   return [pt.x+a.left-p.left,pt.y+a.top-p.top,w*s,h*s]
  }
@@ -1365,12 +1413,13 @@ async function family(){
   const p=pair.getBoundingClientRect();
   wires.replaceChildren();
   const make=(tag,props)=>{const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(props))e.setAttribute(k,v);wires.append(e);return e};
-  for(const {btn,rect,active,mode} of links){
+  for(const {btn,rect:saved,active,mode} of links){
+   const rect=active?left.region:saved;
    const b=btn.getBoundingClientRect(),u=(b.left-p.left<loc(rect)[0]?b.right:b.left)-p.left,v=b.top-p.top+b.height/2;
    if(v<0||v>p.height)continue;
    const [x,y,w,h]=loc(rect),a=Math.max(8,Math.min(p.width-8,u<x+w/2?x:x+w)),c=Math.max(38,Math.min(p.height-46,y+h/2));
    const color=active?'#ffd49c':'#76c7bd';
-   if(rect)make('rect',{x,y,width:w,height:h,fill:color,'fill-opacity':.09,stroke:color,'stroke-width':1.7});
+   if(rect&&!active)make('polygon',{points:vertices(rect).map(([x,y])=>loc([x,y,0,0]).slice(0,2).join(',')).join(' '),fill:color,'fill-opacity':.09,stroke:color,'stroke-width':1.7});
    const mid=(a+u)/2,d='M'+a+','+c+' C'+mid+','+c+' '+mid+','+v+' '+u+','+v;
    make('path',{d,fill:'none',stroke:'#101414','stroke-width':5,opacity:.65});
    make('path',{d,fill:'none',stroke:color,'stroke-width':2.5,'stroke-dasharray':mode==='pending'?'6 4':'none'});
@@ -1382,15 +1431,12 @@ async function family(){
    const hit=make('path',{d,fill:'none',stroke:'transparent','stroke-width':20,class:'wire'});
    hit.onclick=()=>btn.click();
   }
-  if(!pop.hidden){
-   const [x,y,w,h]=loc(left.region);
-   pop.style.left=Math.max(5,Math.min(p.width-pop.offsetWidth-5,x+w/2-pop.offsetWidth/2))+'px';
-   pop.style.top=Math.max(5,Math.min(p.height-pop.offsetHeight-6,y+h+9))+'px';
-  }
+
  }
  mapA.on('move zoom resize',drawGraph);rail.onscroll=drawGraph;
  const watch=new ResizeObserver(drawGraph);watch.observe(pop);mapA.on('unload',()=>watch.disconnect());
- $('barA').firstChild.addEventListener('click',finder);
+ button('tools','Cerca una estampa',finder);
+ $('barA').firstChild.addEventListener('click',()=>{if(!B)finder();else drawGraph()});
  $('barA').children[1].addEventListener('click',()=>{pop.hidden=true});
  pop.onkeydown=e=>{if(e.key==='Escape')pop.hidden=true};
  const dismiss=document.createElement('button');dismiss.textContent='×';dismiss.setAttribute('aria-label','Tanca la cerca');dismiss.onclick=()=>pop.hidden=true;pop.append(dismiss);
