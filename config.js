@@ -62,7 +62,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     Object.assign(img.style,{position:'absolute',width:100*W/cw+'%',height:100*H/ch+'%',left:-100*left/cw+'%',top:-100*top/ch+'%',objectFit:'fill'});
    };img.src=image;
   };
-  if(!/\/iiif\/(2|3)\/.+\/full\/[^/]+\/0\/default\.jpg$/.test(image))return full();
+  if(!/\/iiif\/(2|3)\/.+\/full\/(?:full|max)\/0\/default\.jpg$/.test(image))return full();
   img.onerror=full;img.onload=()=>{if(Math.abs(img.naturalWidth/img.naturalHeight-ratio)>.06)full()};
   img.src=image.replace(/\/full\/[^/]+\/0\//,'/'+[left,top,cw,ch].map(Math.floor).join(',')+'/'+Math.min(360,Math.floor(cw)) + ',/0/');
  }
