@@ -105,7 +105,7 @@ function scan(){
  map.on('unload',()=>dock.remove());
  zones();zoneEditor();
  if(isMap())button('tools','Georeferencia',()=>{if(zoneIndex!==null)return msg('Desa o cancel·la el contorn obert.');tab=3;render()});
- map.on('click',e=>{if(freeze||zoneIndex===null||e.originalEvent?.target?.closest?.('.handle'))return;let [w,h]=r.size,x=Math.round(e.latlng.lng),y=-Math.round(e.latlng.lat);if(x>=0&&x<=w&&y>=0&&y<=h&&!eq(pts.at(-1),[x,y])){pts.push(snapPoint([x,y]));save();draw()}});map.doubleClickZoom.disable()
+ map.on('click',e=>{if(contourLookup.open){closeContourLookup(true);return}if(freeze||zoneIndex===null||e.originalEvent?.target?.closest?.('.handle'))return;let [w,h]=r.size,x=Math.round(e.latlng.lng),y=-Math.round(e.latlng.lat);if(x>=0&&x<=w&&y>=0&&y<=h&&!eq(pts.at(-1),[x,y])){pts.push(snapPoint([x,y]));save();draw()}});map.doubleClickZoom.disable()
  }else{zones()}
  }
  draw();if(tab===1)spatialSuggestions()
@@ -116,26 +116,36 @@ function valid(p){
  for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){if(!i&&j===n-1)continue;let a=p[i],b=p[i+1],c=p[j],d=p[(j+1)%n];if(cross(a,b,c)*cross(a,b,d)<=0&&cross(c,d,a)*cross(c,d,b)<=0&&[0,1].every(k=>Math.max(a[k],b[k])>=Math.min(c[k],d[k])&&Math.max(c[k],d[k])>=Math.min(a[k],b[k])))return false}return true
 }
 const ll=([x,y])=>[-y,x];
+let contourLookup={open:false,query:''};
+function setContourLookup(open,query=''){
+ contourLookup={open,query};refreshContourSave();document.dispatchEvent(new Event('atles-search'));
+}
+function closeContourLookup(blur=false){
+ const input=$('building');if(input){input.value=zoneIndex!==null?draft.name||'':'';input.setAttribute('aria-expanded','false');if(blur)input.blur()}
+ setContourLookup(false);
+}
+function selectLookupBuilding(name){
+ if(!edit||freeze||!cityGroups().flat().includes(name))return;
+ contourLookup={open:false,query:''};
+ if(zoneIndex===null){selectZone(-1,name);return}
+ const known=base.zones.find(z=>z.name===name),entry=cityOfSheet()==='Barcelona'?buildings[name]:null;
+ draft.name=draft.selection=name;draft.qid=known?.qid||entry?.[3]||'';
+ $('building').value=name;$('buildingQ').value=draft.qid;closeContourLookup(true);save();draw();
+}
 function refreshContourSave(){
  const b=$('contourSave');if(!b)return;
  const selected=draft.name===draft.selection&&cityGroups().flat().includes(draft.name),qid=draft.qid?.trim()||'';
- b.disabled=freeze||!selected||pts.length<3||!valid(pts)||!!qid&&!/^Q[1-9]\d*$/.test(qid);
+ b.disabled=freeze||zoneIndex===null||contourLookup.open||!selected||pts.length<3||!valid(pts)||!!qid&&!/^Q[1-9]\d*$/.test(qid);
  b.title=b.disabled?'Selecciona un edifici i dibuixa un polígon vàlid amb almenys tres vèrtexs.':'Desa el contorn a l’esborrany';
  const count=$('contourVertices');if(count)count.textContent=pts.length+' vèrtexs';
 }
 function zoneEditor(){
- hideLens();let host=$('zoneEditor');if(!host)return;host.replaceChildren();host.classList.toggle('drawing',zoneIndex!==null);host.inert=freeze;
- if(zoneIndex===null){
-  const idle=document.createElement('div');idle.className='contourIdle';host.append(idle);
-  const add=document.createElement('button');add.className='primary';add.textContent='Nou contorn';add.onclick=()=>{selectZone(-1);$('building')?.focus()};idle.append(add);
-  const search=document.createElement('input');search.type='search';search.placeholder='Cerca un edifici…';search.setAttribute('aria-label','Cerca un edifici');search.autocomplete='off';idle.append(search);
-  const begin=()=>{if(freeze||zoneIndex!==null)return;selectZone(-1);$('building')?.focus()};search.onfocus=begin;search.onclick=begin;return;
- }
+ hideLens();let host=$('zoneEditor');if(!host)return;contourLookup={open:false,query:''};host.replaceChildren();host.classList.toggle('drawing',zoneIndex!==null);host.inert=freeze;
  host.innerHTML='<div class="contourBar"><label class="contourSearch"><span class="sr-only">Edifici</span><input id="building" placeholder="Cerca un edifici…"></label><div id="actions"></div><details id="contourDetails"><summary title="Identificació, certesa i font">Detalls</summary><div class="contourDetailsBody"><label>Wikidata (opcional)<input id="buildingQ" placeholder="Q…"></label></div></details><small id="contourVertices" aria-live="polite"></small></div>';
- $('building').value=draft.name||'';$('buildingQ').value=draft.qid||'';
- for(let k of ['building','buildingQ'])$(k).oninput=()=>{draft[k==='building'?'name':'qid']=$(k).value;save('zone-'+k);refreshContourSave()};
+ $('building').value=zoneIndex!==null?draft.name||'':'';$('buildingQ').value=zoneIndex!==null?draft.qid||'':'';
+ $('buildingQ').oninput=()=>{if(zoneIndex===null)return;draft.qid=$('buildingQ').value;save('zone-buildingQ');refreshContourSave()};
  const saveButton=button('actions','Desa el contorn',()=>{
-  let name=draft.name.trim(),qid=draft.qid.trim();
+  if(zoneIndex===null||contourLookup.open)return;let name=draft.name.trim(),qid=draft.qid.trim();
   if(name!==draft.selection||!cityGroups().flat().includes(name))return msg('Selecciona un edifici de la llista.');
   if(!name||pts.length<3||!valid(pts)||qid&&!/^Q[1-9]\d*$/.test(qid))return msg('Comprova el nom i el polígon sense creuaments.');
   let z={...(zoneIndex>=0?r.zones[zoneIndex]:{}),name,qid,...(cityOfSheet()?{city:cityOfSheet()}:{}),confidence:$('certaintyZone').value,evidence:$('evidenceZone').value,points:clone(pts)};
@@ -614,77 +624,43 @@ function cityGroups(){
  }
  return groups;
 }
+function lookupResults(query,city){
+ const q=foldBuilding(query),words=q.split(' ').filter(Boolean),seen=new Set(),matches=[];
+ for(const name of cityGroups().flat()){
+  const n=foldBuilding(name);if(seen.has(n))continue;seen.add(n);
+  const entry=city==='Barcelona'?buildings[name]:null,qid=entry?.[3]||base.zones.find(z=>z.name===name)?.qid||'',hay=entry?searchIndex.get(name)||n:n+' '+foldBuilding(qid);
+  if(words.length&&!words.every(w=>hay.includes(w)))continue;
+  const rank=!q?0:n===q||foldBuilding(qid)===q?0:n.startsWith(q)?1:n.includes(q)?2:words.every(w=>n.includes(w))?3:4;
+  matches.push({name,qid,rank,importance:suggestionImportance(name)??9});
+ }
+ return matches.sort((a,b)=>a.rank-b.rank||a.importance-b.importance||a.name.localeCompare(b.name,'ca'));
+}
 function picker(){
- const input=$('building'),city=cityOfSheet(),groups=cityGroups();
- const label=input.parentElement,wrap=document.createElement('div');
- wrap.id='cityPicker';label.after(wrap);
- const saveButton=$('actions').querySelector('button');
- input.autocomplete='off';input.placeholder='Nom, adreça, barri o Wikidata';
- input.setAttribute('aria-controls','branches');
- wrap.innerHTML='<small id="placeInfo"></small><div id="branches" hidden></div>';
- const list=$('branches'),hint=$('placeInfo');
+ const input=$('building'),city=cityOfSheet(),values=cityGroups().flat();
+ input.autocomplete='off';input.placeholder='Cerca un edifici…';input.setAttribute('aria-controls','spatialIsland');input.setAttribute('aria-expanded','false');
  if(city==='Barcelona'){
    const origin=document.createElement('details');
    origin.style.cssText='font-size:11px;color:#bcbfbc;margin-top:5px';
-   origin.innerHTML='<summary style="cursor:pointer">Fonts i abast del repertori</summary><p>Atles i col·laboradors de la <a target="_blank" rel="noopener" href="https://ca.wikipedia.org/wiki/Llista_de_monuments_de_Barcelona">Viquipèdia</a> · 14 llistes adaptades, amb categories i variants de noms. <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Les propostes històriques són provisionals. Comprova l’època i la ubicació abans de desar.</p>';
+   origin.innerHTML='<summary style="cursor:pointer">Fonts i abast del repertori</summary><p>Atles i col·laboradors de la <a target="_blank" rel="noopener" href="https://ca.wikipedia.org/wiki/Llista_de_monuments_de_Barcelona">Viquipèdia</a> · Llistes adaptades amb categories i variants de noms. <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Les propostes històriques són provisionals.</p>';
    $('contourDetails').querySelector('.contourDetailsBody').append(origin)
  }
- const values=groups.flat();
- const ready=()=>values.includes(input.value)&&draft.selection===input.value;
- function check(){
-  refreshContourSave();
-  hint.textContent=!city?'No consta una ciutat única a la fitxa.':!values.length?'No hi ha cap llista per a '+city+'.':city+' · '+values.length+' · '+(ready()?'Edifici seleccionat':'Selecciona un resultat de la llista');
-  if(ready()&&city==='Barcelona'&&Object.hasOwn(buildings,input.value)&&!buildings[input.value][3]&&!DB.names.includes(input.value))hint.textContent+=' · Proposta històrica per revisar';
- }
- function close(){list.hidden=true;input.setAttribute('aria-expanded','false')}
- function show(term=''){
-  list.replaceChildren();list.hidden=false;input.setAttribute('aria-expanded','true');
-  const q=foldBuilding(term),words=q.split(' ');list.scrollTop=0;
-  groups.forEach((g,i)=>{
-   const matches=v=>city==='Barcelona'?searchIndex.get(v)||foldBuilding(v):foldBuilding(v);
-   const rank=v=>{const n=foldBuilding(v);return n===q?0:n.includes(q)?1:words.every(w=>n.split(' ').includes(w))?2:words.every(w=>n.includes(w))?3:4};
-   const names=g.filter(v=>words.every(w=>matches(v).includes(w))).sort((a,b)=>(q?rank(a)-rank(b):0)||a.localeCompare(b,'ca'));
-   if(!names.length)return;
-   const branch=document.createElement('details'),head=document.createElement('summary');
-   head.textContent=types[i]+' · '+names.length;branch.append(head);branch.open=!!q||names.includes(input.value);
-   let displayed=0;const more=document.createElement('button');more.type='button';more.textContent='Més resultats…';more.onclick=()=>page();function page(){more.remove();for(const value of names.slice(displayed,displayed+30)){
-    const b=document.createElement('button');b.type='button';b.textContent=value;b.dataset.buildingChoice='1';
-    const entry=city==='Barcelona'&&Object.hasOwn(buildings,value)?buildings[value]:null;
-    if(entry){const detail=entry[3]?[entry[1],entry[2]].filter(Boolean).join(' · '):DB.names.includes(value)?'':'Proposta històrica · per revisar';
-     if(detail)b.dataset.detail=detail;
-     b.title=[value,entry[3],entry[4]].filter(Boolean).join(' · ')}
-    
-    b.onclick=()=>{
-     const known=base.zones.find(z=>z.name===value);
-     input.value=draft.name=draft.selection=value;
-     $('buildingQ').value=draft.qid=known?.qid||(city==='Barcelona'?entry?.[3]||'':'');
-     close();check();save();input.blur();document.dispatchEvent(new Event('atles-contour'));
-     $('buildingQ').dispatchEvent(new Event('input',{bubbles:true}));
-    };branch.append(b)
-   }displayed+=30;if(displayed<names.length)branch.append(more)}const populate=()=>{if(!displayed)page()};branch.ontoggle=()=>{if(branch.open)populate()};if(branch.open)populate();list.append(branch)
-  });
-  if(!list.children.length)list.textContent='Cap coincidència';
- }
- if(!values.length)input.disabled=true;
- input.onfocus=()=>show(ready()?'':input.value);
- input.onclick=()=>{if(list.hidden)show()};
- input.oninput=()=>{
-  draft.name=input.value;draft.selection='';$('buildingQ').value=draft.qid='';
-  save('zone-name');check();show(input.value);document.dispatchEvent(new Event('atles-contour'));
- };
+ if(!values.length){input.disabled=true;input.placeholder='Sense repertori per a aquest indret';return}
+ const show=()=>{if(freeze)return;input.setAttribute('aria-expanded','true');setContourLookup(true,input.value)};
+ input.onfocus=()=>{if(zoneIndex!==null&&draft.selection===input.value)input.select();show()};
+ input.onclick=()=>{if(!contourLookup.open)show()};
+ input.oninput=show;
  input.onkeydown=e=>{
-  if(e.key==='Escape')close();
-  if(e.key==='ArrowDown'||e.key==='Enter'){
-   e.preventDefault();if(list.hidden)show(input.value);
-   const results=list.querySelectorAll('details[open] button[data-building-choice]');
-   const exact=[...results].find(b=>clean(b.textContent)===clean(input.value));if(e.key==='Enter'&&(exact||results.length===1))(exact||results[0]).click();
-   else (results[0]||list.querySelector('summary'))?.focus();
+  if(e.isComposing)return;
+  if(e.key==='Escape'){e.preventDefault();closeContourLookup(true);return}
+  if(e.key==='Enter'||e.key==='ArrowDown'){
+   e.preventDefault();if(!contourLookup.open){show();return}
+   const results=[...document.querySelectorAll('#spatialIsland[data-mode="search"] .spatialDraw')];
+   if(e.key==='Enter'&&results.length){results[0].click();return}
+   results[0]?.focus();
   }
  };
- list.onkeydown=e=>{if(e.key==='Escape'){input.focus();close()}};
- $('zoneEditor').onfocusout=e=>{if(e.relatedTarget&&!wrap.contains(e.relatedTarget)&&e.relatedTarget!==input)close()};
- check();close();
 }
+
 const lens=document.createElement('canvas');lens.id='loupe';lens.width=lens.height=320;lens.hidden=true;lens.setAttribute('aria-hidden','true');document.body.append(lens);
 const hideLens=()=>lens.hidden=true;
 function loupe(e){
@@ -1175,7 +1151,7 @@ function spatialReferenceIndex(){
 function spatialCropGeometry(g){
  const [x,y,w,h]=g.xywh,pad=Math.max(w,h)*.25,left=Math.max(0,Math.floor(x-pad)),top=Math.max(0,Math.floor(y-pad)),right=Math.min(g.width,Math.ceil(x+w+pad)),bottom=Math.min(g.height,Math.ceil(y+h+pad)),cw=right-left,ch=bottom-top;
  if(cw<=0||ch<=0)return null;
- const scale=Math.min(112/cw,68/ch);
+ const scale=Math.min(112/cw,52/ch);
  return {left,top,cw,ch,scale,sw:cw*scale,sh:ch*scale};
 }
 function spatialReferenceImage(d,g,box){
@@ -1238,7 +1214,7 @@ function spatialReferences(island,name,code,sheetYear,alive){
    const more=document.createElement('button');more.type='button';more.className='spatialMore';more.textContent='Més →';more.setAttribute('aria-label','Mostra més exemples');
    function page(){if(!current())return;more.remove();for(const ex of examples.slice(loaded,loaded+10))add(ex);loaded+=10;if(loaded<examples.length)gallery.append(more)}
    more.onclick=page;page();
-  }).catch(()=>{if(current()){status.textContent='No s’han pogut carregar les referències. El dibuix continua disponible.';const b=document.createElement('button');b.type='button';b.textContent='Torna-ho a provar';b.onclick=()=>{b.remove();retry()};body.append(b)}})}
+  }).catch(()=>{if(current()){status.textContent='No s’han pogut carregar les referències. El dibuix continua disponible.';const b=document.createElement('button');b.type='button';b.textContent='Torna-ho a provar';b.onclick=()=>{b.remove();retry()};gallery.append(b)}})}
  run();
  return ()=>{disposed=true;observer?.disconnect();queue.clear();for(const img of images){img.onload=img.onerror=null;img.removeAttribute('src')}images.clear()};
 }
@@ -1287,14 +1263,17 @@ function spatialSuggestions(){
  const host=$('view'),m=map,record=r,city=cityOfSheet();
  const island=document.createElement('section');island.id='spatialIsland';island.setAttribute('aria-label','Suggeriments d’edificis');host.append(island);L.DomEvent.disableClickPropagation(island);L.DomEvent.disableScrollPropagation(island);
  let timer,closed=false,version=0,renderKey='',disposeGallery=null,wdAbort=null,modelKey='',candidateCache=[],modelValid=false;
- function resetWork(){disposeGallery?.();disposeGallery=null;wdAbort?.abort();wdAbort=null;version++}
- function hide(){island.hidden=true;clearTimeout(timer);resetWork();island.replaceChildren();renderKey='';toggle.setAttribute('aria-pressed','false')}
+ const pending=new Set();
+ function resetWork(){disposeGallery?.();disposeGallery=null;wdAbort?.abort();wdAbort=null;for(const t of pending)clearTimeout(t);pending.clear();version++}
+ function hide(){
+  if(contourLookup.open){closeContourLookup(true);return}
+  island.hidden=true;clearTimeout(timer);resetWork();island.replaceChildren();renderKey='';toggle.setAttribute('aria-pressed','false')
+ }
  const toggle=button('tools','Suggeriments',()=>{if(island.hidden){island.hidden=false;toggle.setAttribute('aria-pressed','true');update()}else hide()});toggle.setAttribute('aria-pressed','true');
  const text=(tag,value,klass)=>{const e=document.createElement(tag);e.textContent=value;if(klass)e.className=klass;return e};
  const makeButton=(label,fn,klass='')=>{const b=text('button',label,klass);b.type='button';b.onclick=fn;return b};
  function getCandidates(){
-  const key=JSON.stringify([record.corners,record.size,record.kind,city]);
-  if(key===modelKey)return;
+  const key=JSON.stringify([record.corners,record.size,record.kind,city]);if(key===modelKey)return;
   modelKey=key;candidateCache=[];modelValid=false;
   if(!isMap()||city!=='Barcelona')return;
   const locate=spatialLocationModel(record.corners,record.size);if(!locate)return;modelValid=true;
@@ -1314,48 +1293,94 @@ function spatialSuggestions(){
    save();proof();msg('Georeferència desada · '+notice);renderKey='';update();
   },'geoStart');start.disabled=freeze;start.title='Ajust inicial provisional; es refina amb més contorns';header.append(start);
  }
+ function begin(mode,label,key){
+  if(key===renderKey)return null;renderKey=key;resetWork();
+  island.replaceChildren();island.dataset.mode=mode;island.setAttribute('aria-label',mode==='search'?'Resultats de cerca':mode==='references'?'Referències de l’edifici':'Suggeriments d’edificis');
+  const header=text('div','','spatialHead'),heading=text('strong',label),close=makeButton('×',hide,'spatialClose');header.append(heading,close);close.setAttribute('aria-label',mode==='search'?'Tanca la cerca':'Amaga suggeriments');island.append(header);
+  return {header,close,token:version};
+ }
+ function rail(items,mode,token){
+  const current=()=>!closed&&token===version&&map===m&&r===record&&!island.hidden;
+  const list=text('div','','spatialList'),date=Number(String(record.year||'').match(/\b\d{4}\b/)?.[0]);island.append(list);horizontalWheel(list);
+  wdAbort=new AbortController();const signal=wdAbort.signal;let loaded=0;
+  const more=makeButton('Més →',()=>addPage(),'spatialMore');more.setAttribute('aria-label','Mostra més edificis');
+  function addPage(){
+   if(!current())return;more.remove();const rows=new Map();
+   for(const item of items.slice(loaded,loaded+24)){
+    const row=text('div','','spatialRow');row.dataset.importance=String(item.importance);
+    const add=makeButton('',()=>{
+     if(!edit||freeze)return;
+     if(mode==='search')selectLookupBuilding(item.name);
+     else if(zoneIndex===null){selectZone(-1,item.name);msg('Verifica la identificació i dibuixa el contorn.')}
+     update();
+    },'spatialDraw');
+    add.setAttribute('aria-label',item.name);add.title=item.name;add.disabled=freeze;
+    const thumb=text('span','','spatialThumb'),label=text('span',item.name,'spatialName');thumb.setAttribute('aria-hidden','true');add.append(thumb,label);row.append(add);
+    const meta=text('small','','spatialDate');meta.hidden=true;row.append(meta);
+    if(/^Q[1-9]\d*$/.test(item.qid)){
+     const a=text('a','WD','spatialWikidata');a.href='https://www.wikidata.org/wiki/'+item.qid;a.target='_blank';a.rel='noopener noreferrer';a.title='Wikidata · '+item.name;a.setAttribute('aria-label',a.title);row.append(a);
+     if(!rows.has(item.qid))rows.set(item.qid,[]);rows.get(item.qid).push({row,meta,item,thumb});
+    }
+    list.append(row);
+   }
+   loaded+=24;if(loaded<items.length)list.append(more);
+   if(!rows.size)return;
+   const t=setTimeout(()=>{
+    pending.delete(t);if(!current())return;
+    spatialWD([...rows.keys()],signal).then(details=>{
+     if(!current())return;
+     for(const [qid,entries] of rows)for(const {row,meta,item,thumb} of entries){
+      const info=details.get(qid)||{};if(!row.isConnected)continue;
+      if(date&&((info.from&&info.from>date)||(info.until&&info.until<date))){meta.hidden=false;meta.textContent='Data incerta';row.title='Cronologia incompatible o incerta · revisa';row.classList.add('spatialUncertain')}
+      if(info.image){
+       const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';img.width=44;img.height=44;img.src='https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(info.image)+'?width=120';img.onerror=()=>img.remove();thumb.append(img);
+       const a=text('a','Font','spatialImageSource');a.href='https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(info.image);a.target='_blank';a.rel='noopener noreferrer';a.title='Imatge de referència · autoria i llicència a Commons';a.setAttribute('aria-label',a.title);row.append(a)
+      }
+     }
+    }).catch(()=>{})
+   },mode==='search'?240:0);pending.add(t);
+  }
+  addPage();
+ }
+ function empty(message){island.append(text('div',message,'spatialEmpty'))}
  function update(){
   if(closed||map!==m||r!==record||island.hidden)return;
   try{
+   if(contourLookup.open){
+    const query=contourLookup.query,key=JSON.stringify(['search',query,city,freeze,zoneIndex]);
+    if(key===renderKey)return;
+    const items=lookupResults(query,city),ctx=begin('search',query?'Resultats de cerca':'Cerca un edifici',key);
+    if(!ctx)return;
+    ctx.header.insertBefore(text('small',items.length+' edificis'),ctx.close);
+    if(items.length)rail(items,'search',ctx.token);else empty('Cap coincidència. Prova un altre nom o adreça.');
+    return
+   }
    const active=zoneIndex!==null&&draft.selection?draft.selection:null,hasCorners=!!(record.corners?.length===4);
+   if(active){
+    const ctx=begin('references',active,JSON.stringify(['references',active,freeze]));
+    if(ctx)disposeGallery=spatialReferences(island,active,record.code,record.year,()=>!closed&&ctx.token===version&&map===m&&r===record);
+    return
+   }
    const {pairs,fit}=automaticFit();getCandidates();
    const bounds=m.getBounds(),center=m.getCenter(),used=new Set(record.zones.map(z=>clean(z.name)));
    const usedQ=new Set(record.zones.map(z=>z.qid||buildings[z.name]?.[3]).filter(Boolean));
    const visible=modelValid?candidateCache.filter(x=>!used.has(clean(x.name))&&(!x.qid||!usedQ.has(x.qid))&&bounds.contains(ll(x.p))).sort((x,y)=>x.importance-y.importance||Math.hypot(center.lng-x.p[0],center.lat+x.p[1])-Math.hypot(center.lng-y.p[0],center.lat+y.p[1])):[];
-   const shown=visible.slice(0,30);
-   const key=JSON.stringify([active,zoneIndex!==null,freeze,hasCorners,modelKey,pairs.length,!!fit,!!fit?.weak,draft.autoGeo?.enabled,draft.autoGeo?.status,active?[]:visible.map(x=>x.name),active?null:visible.length,active?null:candidateCache.length]);
-   if(key===renderKey)return;renderKey=key;resetWork();const token=version;island.replaceChildren();island.classList.toggle('spatialExpanded',!!active);
-   const header=text('div','','spatialHead'),heading=text('strong',active||'Edificis en aquesta zona'),close=makeButton('×',hide,'spatialClose');header.append(heading);geoAction(header,pairs,fit,hasCorners);close.setAttribute('aria-label','Amaga suggeriments');header.append(close);island.append(header);
-   if(active){disposeGallery=spatialReferences(island,active,record.code,record.year,()=>!closed&&token===version&&map===m&&r===record);return}
-   if(zoneIndex!==null){island.append(text('small','Selecciona un edifici de la llista per veure exemples.'));return}
-   if(!isMap()){island.append(text('small','Selecciona un edifici per veure exemples del catàleg. Els suggeriments espacials són per a plànols.'));return}
-   if(city!=='Barcelona'){island.append(text('small','Encara no hi ha un directori geogràfic per a aquest indret.'));return}
-   if(!modelValid){island.append(text('small',hasCorners?'Revisa la superposició.':fit?'Inicia la georeferència per obtenir suggeriments.':'Identifica dos edificis per georeferenciar el plànol.'));return}
-   const note=text('small',shown.length?visible.length+' · per verificar':'Cap edifici nou en aquesta zona.');header.insertBefore(note,close);if(!shown.length)return;
-   const list=text('div','','spatialList'),date=Number(String(record.year||'').match(/\b\d{4}\b/)?.[0]);island.append(list);horizontalWheel(list);
-   wdAbort=new AbortController();let loaded=0;const more=makeButton('Més →',()=>addPage(),'spatialMore');more.setAttribute('aria-label','Mostra més edificis');
-   function addPage(){if(closed||token!==version||island.hidden)return;more.remove();const rows=new Map();for(const item of visible.slice(loaded,loaded+30)){const row=text('div','','spatialRow'),meta=text('small','', 'spatialDate');meta.hidden=true;
-    row.dataset.importance=String(item.importance);
-    const add=makeButton(item.name,()=>{if(!edit||freeze||zoneIndex!==null)return;selectZone(-1,item.name);if(zoneIndex===-1){msg('Verifica la identificació i dibuixa el contorn.');schedule()}},'spatialDraw');add.title='Dibuixa: '+item.name;add.disabled=freeze;
-    row.append(add,meta);
-    if(/^Q[1-9]\d*$/.test(item.qid)){const a=text('a','WD','spatialWikidata');a.href='https://www.wikidata.org/wiki/'+item.qid;a.target='_blank';a.rel='noopener noreferrer';a.title='Wikidata · '+item.name;a.setAttribute('aria-label',a.title);row.append(a);rows.set(item.qid,{row,meta,item})}
-    list.append(row);
-   }
-   loaded+=30;if(loaded<visible.length)list.append(more);
-   if(!rows.size)return;
-   spatialWD([...rows.keys()],wdAbort.signal).then(details=>{
-    if(closed||token!==version||island.hidden)return;
-    for(const [qid,{row,meta,item}] of rows){const info=details.get(qid)||{};if(!row.isConnected)continue;
-     if(date&&((info.from&&info.from>date)||(info.until&&info.until<date))){meta.hidden=false;meta.textContent='Data incerta';row.title='Cronologia incompatible o incerta · revisa';row.classList.add('spatialUncertain')}
-     if(info.image){const a=document.createElement('a');a.href='https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(info.image);a.target='_blank';a.rel='noopener noreferrer';a.title='Imatge de referència · autoria i llicència a Commons';a.className='spatialPhoto';const img=document.createElement('img');img.alt='Referència: '+item.name;img.loading='lazy';img.decoding='async';img.width=44;img.height=44;img.src='https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(info.image)+'?width=120';img.onerror=()=>a.remove();a.append(img);row.prepend(a)}
-    }
-   }).catch(()=>{});
-   }addPage();
-  }catch(error){console.warn('Atles · suggeriments',error);resetWork();renderKey='';island.replaceChildren(text('small','No s’han pogut actualitzar els suggeriments. Pots continuar dibuixant.'),makeButton('Torna-ho a provar',update))}
+   const ctx=begin('suggestions','Edificis en aquesta zona',JSON.stringify(['suggestions',zoneIndex!==null,freeze,hasCorners,modelKey,pairs.length,!!fit,draft.autoGeo?.enabled,visible.map(x=>x.name)]));
+   if(!ctx)return;geoAction(ctx.header,pairs,fit,hasCorners);ctx.header.append(ctx.close);
+   if(zoneIndex!==null){empty('Cerca un edifici per identificar el contorn.');return}
+   if(!isMap()){empty('Cerca un edifici per veure exemples del catàleg.');return}
+   if(city!=='Barcelona'){empty('Encara no hi ha un directori geogràfic per a aquest indret.');return}
+   if(!modelValid){empty(hasCorners?'Revisa la superposició.':fit?'Inicia la georeferència per obtenir suggeriments.':'Identifica dos edificis per georeferenciar el plànol.');return}
+   ctx.header.insertBefore(text('small',visible.length+' · per verificar'),ctx.close);
+   if(!visible.length){empty('Cap edifici nou en aquesta zona.');return}
+   rail(visible,'suggestions',ctx.token);
+  }catch(error){console.warn('Atles · suggeriments',error);resetWork();renderKey='';island.replaceChildren(text('div','No s’han pogut actualitzar els suggeriments.','spatialEmpty'),makeButton('Torna-ho a provar',update))}
  }
+ function lookupChanged(){if(closed)return;clearTimeout(timer);if(contourLookup.open&&island.hidden){island.hidden=false;toggle.setAttribute('aria-pressed','true')}update()}
  function schedule(){if(closed||island.hidden)return;clearTimeout(timer);timer=setTimeout(update,180)}
- m.on('moveend zoomend resize',schedule);document.addEventListener('atles-contour',schedule);
- m.on('unload',()=>{closed=true;clearTimeout(timer);resetWork();document.removeEventListener('atles-contour',schedule);island.remove()});update();
+ island.addEventListener('keydown',e=>{if(e.key==='Escape'&&contourLookup.open){e.preventDefault();closeContourLookup(true)}});
+ m.on('moveend zoomend resize',schedule);document.addEventListener('atles-contour',schedule);document.addEventListener('atles-search',lookupChanged);
+ m.on('unload',()=>{closed=true;clearTimeout(timer);resetWork();document.removeEventListener('atles-contour',schedule);document.removeEventListener('atles-search',lookupChanged);island.remove()});update();
 }
 const spatialStyle=document.createElement('style');spatialStyle.textContent=`
 /* Keep the sheet central. The inspector is a list only in the Buildings workspace. */
@@ -1422,6 +1447,83 @@ const spatialStyle=document.createElement('style');spatialStyle.textContent=`
 #zoneEditor #contourVertices{font-size:10px;color:#ccc;white-space:nowrap;padding:0 4px}
 @media(max-width:1000px){#zoneEditor #contourVertices{display:none}#spatialIsland{width:calc(100% - 85px)}#zoneEditor .contourSearch{width:200px}}
 @media(max-width:720px){#zoneEditor .contourBar{flex-wrap:wrap;justify-content:center}#zoneEditor .contourSearch{width:100%}#zoneEditor #actions{flex:1}#zoneEditor #contourDetails{flex:none}#spatialIsland{width:calc(100% - 64px);left:auto;right:5px;transform:none}.spatialHead small{max-width:35%}#workspace.building-mode #msg{bottom:100px}}
+
+/* Stable geometry throughout suggestions, lookup, and references. */
+#spatialIsland{
+ box-sizing:border-box!important;display:flex!important;flex-direction:column!important;
+ height:114px!important;min-height:114px!important;max-height:114px!important;
+ padding:5px 8px!important;gap:3px!important;overflow:hidden!important;
+}
+#spatialIsland[hidden]{display:none!important}
+#spatialIsland .spatialHead{box-sizing:border-box;height:24px;min-height:24px;max-height:24px;flex:0 0 24px;overflow:hidden}
+#spatialIsland .spatialHead strong{line-height:16px}
+#spatialIsland .spatialHead .spatialClose{height:23px;min-height:23px;max-height:23px}
+#spatialIsland .geoStart{height:24px;max-height:24px;line-height:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:2px 5px}
+#spatialIsland .spatialEmpty{display:flex;align-items:center;justify-content:center;color:#ddd;font-size:11px;line-height:1.25;text-align:center;overflow:hidden;flex:1;min-height:0}
+#spatialIsland .spatialList,#spatialIsland .spatialGallery{
+ box-sizing:border-box!important;height:74px!important;min-height:74px!important;max-height:74px!important;
+ flex:0 0 74px!important;align-items:flex-start!important;overflow-x:auto!important;overflow-y:hidden!important;
+ padding:2px 0 3px!important;gap:6px!important;scrollbar-width:thin;
+}
+#spatialIsland .spatialExamples{height:74px;min-height:0;max-height:74px;overflow:hidden;flex:0 0 74px}
+#spatialIsland .spatialRow{
+ box-sizing:border-box!important;height:60px!important;min-height:60px!important;max-height:60px!important;
+ flex:0 0 176px!important;width:176px!important;min-width:176px!important;max-width:176px!important;
+ overflow:hidden!important;display:block!important;padding:0!important;
+}
+#spatialIsland .spatialDraw{
+ box-sizing:border-box!important;width:100%!important;height:100%!important;min-height:0!important;max-height:60px!important;
+ display:flex!important;align-items:center!important;gap:7px;overflow:hidden!important;
+ padding:4px 6px!important;margin:0!important;border:0!important;white-space:normal!important;
+ background:transparent;line-height:1.2!important;min-width:0!important;
+}
+#spatialIsland .spatialDraw:hover{background:#fff1}
+#spatialIsland .spatialName{
+ display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:13px!important;
+ max-height:26px!important;overflow:hidden!important;overflow-wrap:anywhere;text-overflow:ellipsis;
+ min-width:0;flex:1;text-align:left;padding-right:7px;font-size:11px;font-weight:550;
+}
+#spatialIsland .spatialThumb{
+ display:block!important;width:44px!important;height:44px!important;min-width:44px!important;max-width:44px!important;
+ flex:0 0 44px!important;overflow:hidden!important;border-radius:4px;background:#ffffff09;
+}
+#spatialIsland .spatialThumb img{display:block!important;width:44px!important;height:44px!important;max-width:44px!important;max-height:44px!important;object-fit:cover!important}
+#spatialIsland .spatialWikidata{right:3px;top:2px;line-height:10px;font-size:8px;z-index:1}
+#spatialIsland .spatialImageSource{position:absolute;left:4px;bottom:2px;font-size:9px;line-height:11px;color:#fff;background:#151515a0;padding:0 2px;border-radius:2px;text-decoration:none;z-index:1}
+#spatialIsland .spatialDate{bottom:2px;right:3px;line-height:10px;font-size:8px!important;max-width:100px;white-space:nowrap;overflow:hidden}
+#spatialIsland .spatialExample{
+ box-sizing:border-box!important;flex:0 0 112px!important;width:112px!important;height:67px!important;
+ min-height:67px!important;max-height:67px!important;overflow:hidden!important;line-height:12px;
+}
+#spatialIsland .spatialCrop{box-sizing:border-box;height:52px!important;min-height:52px!important;max-height:52px!important;overflow:hidden!important;margin-bottom:2px}
+#spatialIsland .spatialExample>span{height:12px!important;line-height:12px!important;overflow:hidden!important;font-size:10px}
+#spatialIsland .spatialMore{box-sizing:border-box;height:60px!important;min-height:60px!important;max-height:60px!important;align-self:flex-start!important}
+#zoneEditor{box-sizing:border-box!important;height:44px!important;min-height:44px!important;max-height:44px!important;padding:5px!important;width:max-content}
+#zoneEditor .contourBar{height:32px!important;min-height:32px!important;max-height:32px!important;flex-wrap:nowrap!important;gap:5px}
+#zoneEditor .contourSearch{flex:1 1 255px;min-width:90px;width:255px;max-width:300px;height:32px;min-height:32px}
+#zoneEditor:not(.drawing) .contourSearch{flex:none;width:260px;max-width:calc(100vw - 50px)}
+#zoneEditor:not(.drawing) #actions,#zoneEditor:not(.drawing) #contourDetails,#zoneEditor:not(.drawing) #contourVertices{display:none!important}
+#zoneEditor #actions{height:32px;flex:0 0 auto}
+#zoneEditor #actions button,#zoneEditor #contourDetails>summary{
+ box-sizing:border-box!important;height:32px!important;min-height:32px!important;max-height:32px!important;
+ font-size:12px;line-height:16px!important;padding:6px 8px!important;white-space:nowrap;overflow:hidden;
+}
+#zoneEditor #contourDetails>summary{margin:0}
+#workspace.building-mode #msg{bottom:62px!important}
+@media(max-width:850px){
+ #zoneEditor.drawing{width:min(510px,calc(100% - 16px))}
+ #zoneEditor.drawing .contourSearch{flex:1 1 90px;width:auto}
+ #zoneEditor #contourCancel{font-size:0!important;width:32px;min-width:32px;padding:5px!important}
+ #zoneEditor #contourCancel::before{margin:0}
+ #zoneEditor #contourVertices{display:none}
+}
+@media(max-width:560px){
+ #zoneEditor #contourSave{font-size:0!important;width:32px;min-width:32px;padding:5px!important}
+ #zoneEditor #contourSave::before{margin:0}
+ #zoneEditor #contourDetails>summary{padding:5px!important;font-size:10px}
+ #spatialIsland .spatialHead small{max-width:30%}
+}
+
 `;document.head.append(spatialStyle);
 
 start();
