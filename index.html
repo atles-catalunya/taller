@@ -1918,7 +1918,7 @@ function spatialReferenceIndex(){
     if(!byKey.has(key))byKey.set(key,[]);byKey.get(key).push({d,l,g});
    }
   }
-  return {byName,byKey};
+  return {byName,byKey,directory};
  })().catch(err=>{spatialReferenceData=null;throw err});
  return spatialReferenceData;
 }
@@ -2011,6 +2011,140 @@ function spatialLocationModel(corners,size){
  if(!Number.isFinite(g)||!Number.isFinite(h)||[1,1+g,1+h,1+g+h].some(x=>x<=1e-7))return null;
  return geo=>{if(!validGeo(geo))return null;const p=L.CRS.EPSG3857.project(geoLL(geo)),q=p.subtract(a),U=B.subtract(p.multiplyBy(g)),V=D.subtract(p.multiplyBy(h)),k=U.x*V.y-U.y*V.x;if(!Number.isFinite(k)||Math.abs(k)<1e-9)return null;const point=[(q.x*V.y-q.y*V.x)/k*size[0],(U.x*q.y-U.y*q.x)/k*size[1]];return point.every(Number.isFinite)?point:null};
 }
+// Historical footprint previews: all geometry is derived from catalogued contours.
+// Coordinates are transformed to projected metres, aligned at the suggested landmark,
+// and reprojected to the active sheet; no change is made to the draft.
+const footprintYears=25;
+function footprintYear(value){const m=String(value??'').match(/\b(1[0-9]{3}|20[0-9]{2})\b/g);if(!m)return null;const numbers=m.map(Number);return (numbers[0]+numbers[numbers.length-1])/2}
+function footprintProjector(corners,size){
+ if(!spatialLocationModel(corners,size))return null;
+ const [a,b,c,d]=corners.map(p=>L.CRS.EPSG3857.project(geoLL(p))),u=b.subtract(c),v=d.subtract(c),s=a.subtract(b).add(c).subtract(d),det=u.x*v.y-u.y*v.x;
+ const g=(s.x*v.y-s.y*v.x)/det,h=(u.x*s.y-u.y*s.x)/det,B=b.multiplyBy(1+g).subtract(a),D=d.multiplyBy(1+h).subtract(a);
+ const project=point=>{const x=point[0]/size[0],y=point[1]/size[1],den=1+g*x+h*y;if(!Number.isFinite(den)||den<=1e-7)return null;const p=a.add(B.multiplyBy(x)).add(D.multiplyBy(y)).divideBy(den);return [p.x,p.y]};
+ const q=project([size[0]/2,size[1]/2]),p=project([size[0]*.51,size[1]/2]);
+ if(!p||!q)return null;
+ return {project,angle:Math.atan2(p[1]-q[1],p[0]-q[0])};
+}
+function footprintCentre(points){
+ if(!points?.length||!points.every(p=>p&&p.every(Number.isFinite)))return null;
+ const [ox,oy]=points[0];let area=0,x=0,y=0;
+ for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length],ax=a[0]-ox,ay=a[1]-oy,bx=b[0]-ox,by=b[1]-oy,k=ax*by-bx*ay;area+=k;x+=(ax+bx)*k;y+=(ay+by)*k}
+ return Math.abs(area)>1e-5?{point:[ox+x/(3*area),oy+y/(3*area)],area:Math.abs(area)/2}:null;
+}
+function footprintExtent(points){
+ let lo=[Infinity,Infinity],hi=[-Infinity,-Infinity];
+ for(const p of points)for(let i=0;i<2;i++){lo[i]=Math.min(lo[i],p[i]);hi[i]=Math.max(hi[i],p[i])}
+ return {lo,hi,span:Math.hypot(hi[0]-lo[0],hi[1]-lo[1])};
+}
+function footprintPlanType(d){
+ const k=spatialNorm(d?.typeCa||d?.kind);
+ // Mixed sheets and bird's-eye views may contain non-planar depictions.
+ return /^(planols urbans|planols portuaris|city plans|harbour plans|urban plans)$/.test(k);
+}
+function footprintRegion(d,l){
+ const g=l?.region,c=d?.canvas;
+ if(!g||!c||g.width!==c.width||g.height!==c.height||g.image!==c.image||!Array.isArray(g.polygon)||g.polygon.length>500||!zonePoint(g.polygon,[g.width,g.height])||!valid(g.polygon))return null;
+ return g;
+}
+function footprintLandmarkGeo(key,directory){
+ const entry=directory?.[key],name=entry?.name||key,qid=entry?.qid||buildings[name]?.[3]||'',geo=geoByQ[qid]||geoByName[name]||entry?.coordinates;
+ return {name,qid,geo:validGeo(geo)?geo:null};
+}
+function footprintSourceAlignment(d,targetKey,directory){
+ const size=[d.canvas?.width,d.canvas?.height];if(!validSheetSize(size))return null;
+ const [w,h]=size,corners=[[0,0],[w,0],[w,h],[0,h]];
+ // Use verified sheet corner control points when they are on the same canvas.
+ const points=Array.isArray(d.points)?d.points:[];
+ if(points.length>=4){
+  const geo=corners.map(p=>points.find(v=>Array.isArray(v?.pixel)&&v.pixel.length===2&&Math.hypot(v.pixel[0]-p[0],v.pixel[1]-p[1])<=2&&validGeo(v.coordinates))?.coordinates);
+  if(geo.every(validGeo)){
+   const project=footprintProjector(geo,size);
+   if(project){
+    const rms=Number(points.map(x=>String(x?.source||'')).join(' ').match(/RMS\s+(\d+(?:\.\d+)?)\s*m/i)?.[1]||0);
+    // A very poor published alignment is not suitable for a footprint prediction.
+    if(rms<=100)return {...project,quality:1/(1+rms/100),inferred:false};
+   }
+  }
+ }
+ // Derive scale and orientation from independent landmark outlines, never from the target alone.
+ const pairs=distinctControls((d.landmarks||[]).flatMap(l=>{
+  if(!l||l.landmark===targetKey)return [];
+  const g=footprintRegion(d,l);if(!g)return [];
+  const point=zonePoint(g.polygon,size),v=footprintLandmarkGeo(l.landmark,directory);
+  return v.geo&&point?[{...v,point}]:[];
+ }));
+ if(pairs.length<2)return null;
+ let ground=0,screen=0;
+ for(let i=0;i<pairs.length;i++)for(let j=i+1;j<pairs.length;j++){ground=Math.max(ground,geoLL(pairs[i].geo).distanceTo(geoLL(pairs[j].geo)));screen=Math.max(screen,Math.hypot(pairs[i].point[0]-pairs[j].point[0],pairs[i].point[1]-pairs[j].point[1]))}
+ if(ground<65||screen<Math.max(8,.018*Math.hypot(w,h)))return null;
+ const fit=fitSheet(pairs,size);if(!fit||fit.rms>Math.min(75,Math.max(20,ground*.18)))return null;
+ const project=footprintProjector(fit.quad.map(geoPair),size);
+ return project?{...project,quality:(pairs.length===2 ? .52 : .8)/(1+fit.rms/65)*(fit.weak ? .75 : 1),inferred:true}:null;
+}
+function footprintSample(ex,directory,targetYear,targetProject,targetKind){
+ const {d,l}=ex,g=footprintRegion(d,l);if(!g||!footprintPlanType(d))return null;
+ const year=footprintYear(d.year);if(year===null||Math.abs(year-targetYear)>footprintYears)return null;
+ const alignment=footprintSourceAlignment(d,l.landmark,directory);if(!alignment)return null;
+ const world=g.polygon.map(alignment.project),centre=footprintCentre(world);if(!centre)return null;
+ const relative=world.map(p=>[p[0]-centre.point[0],p[1]-centre.point[1]]),{span}=footprintExtent(relative);
+ if(!Number.isFinite(span)||span<3||span>3500||centre.area<2)return null;
+ const timeWeight=Math.exp(-.5*((year-targetYear)/14)**2),orientationWeight=.78+.22*(1+Math.cos(alignment.angle-targetProject.angle))/2,typology=spatialNorm(d.typeCa)===spatialNorm(targetKind)?1:.78;
+ const confidence=/possible/i.test(l.confidence||g.confidence||'') ? .67 : 1;
+ return {relative,span,year,code:d.code,work:d.identity?.obra||d.identity?.edicio||d.code,weight:timeWeight*alignment.quality*orientationWeight*typology*confidence,inferred:alignment.inferred};
+}
+function medianFootprintSpan(samples){
+ const sorted=samples.map(x=>Math.log(x.span)).sort((a,b)=>a-b),i=Math.floor(sorted.length/2);
+ return Math.exp(sorted.length%2?sorted[i]:(sorted[i-1]+sorted[i])/2);
+}
+function buildSuggestedFootprint(index,record,item){
+ if(!index?.directory||!validSheetSize(record.size)||!item?.p)return null;
+ const year=footprintYear(record.year),targetProject=footprintProjector(record.corners,record.size),locate=spatialLocationModel(record.corners,record.size);
+ if(year===null||!targetProject||!locate)return null;
+ const norm=spatialNorm(item.name),keys=new Set(index.byName.get(norm)||[]);
+ for(const key of index.byKey.keys())if(spatialNorm(key)===norm)keys.add(key);
+ if(!keys.size)return null;
+ let samples=[];
+ for(const key of keys)for(const ex of index.byKey.get(key)||[]){
+  if(ex.d.code===record.code)continue;
+  const sample=footprintSample(ex,index.directory,year,targetProject,record.kind);if(sample)samples.push(sample);
+ }
+ samples.sort((a,b)=>b.weight-a.weight);const works=new Set();
+ samples=samples.filter(s=>{if(works.has(s.work))return false;works.add(s.work);return true}).slice(0,12);
+ if(!samples.length)return null;
+ // Remove extreme size disagreements instead of averaging incompatible depictions.
+ if(samples.length===2&&Math.max(samples[0].span,samples[1].span)/Math.min(samples[0].span,samples[1].span)>2.8)samples=samples.slice(0,1);
+ if(samples.length>=3){const span=medianFootprintSpan(samples);samples=samples.filter(s=>s.span>=span/2.4&&s.span<=span*2.4)}
+ if(!samples.length)return null;
+ const centre=targetProject.project(item.p);if(!centre)return null;
+ const profiles=[];
+ for(const sample of samples){
+  const points=sample.relative.map(p=>locate(geoPair(L.CRS.EPSG3857.unproject(L.point(centre[0]+p[0],centre[1]+p[1])))));
+  if(points.some(p=>!p||!p.every(Number.isFinite)))continue;
+  const span=footprintExtent(points).span;if(span<.5||span>Math.hypot(...record.size)*.65)continue;
+  profiles.push({...sample,points});
+ }
+ if(!profiles.length)return null;
+ const {lo,hi,span}=footprintExtent(profiles.flatMap(p=>p.points)),pad=Math.max(1,span*.09);
+ const left=Math.max(0,lo[0]-pad),top=Math.max(0,lo[1]-pad),right=Math.min(record.size[0],hi[0]+pad),bottom=Math.min(record.size[1],hi[1]+pad);
+ if(right<=left||bottom<=top)return null;
+ // One bounded raster mask representing weighted average occupancy. The layer itself is 50% opaque.
+ const w=right-left,h=bottom-top,scale=Math.min(1,192/Math.max(w,h)),canvas=document.createElement('canvas');
+ // Supersample small shapes so the edge remains soft even at close zoom.
+ canvas.width=Math.max(24,Math.round(w*Math.max(scale,Math.min(4,192/Math.max(w,h)))));
+ canvas.height=Math.max(24,Math.round(h*Math.max(scale,Math.min(4,192/Math.max(w,h)))));
+ canvas.width=Math.min(192,canvas.width);canvas.height=Math.min(192,canvas.height);
+ const ctx=canvas.getContext('2d');if(!ctx)return null;
+ const total=profiles.reduce((v,p)=>v+p.weight,0);
+ ctx.globalCompositeOperation='lighter';ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#f28a70';
+ for(const p of profiles){
+  ctx.globalAlpha=p.weight/total;ctx.beginPath();
+  p.points.forEach((v,i)=>{const x=(v[0]-left)*canvas.width/w,y=(v[1]-top)*canvas.height/h;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});
+  ctx.closePath();ctx.fill('evenodd');
+ }
+ const years=profiles.map(p=>p.year);
+ return {url:canvas.toDataURL('image/png'),bounds:[[-bottom,left],[-top,right]],count:profiles.length,years:[Math.min(...years),Math.max(...years)],sources:profiles.map(p=>({code:p.code,year:p.year,inferred:p.inferred,weight:p.weight}))};
+}
+
 // Editorial importance tiers: curated city landmark, monumental/public fabric, named cultural site.
 const cityIcons=new Set(["Catedral de Barcelona", "Santa Maria del Mar", "Santa Maria del Pi", "Sants Just i Pastor", "Sant Pau del Camp", "Sant Pere de les Puel·les", "Santa Anna", "Monestir de Pedralbes", "Sagrada Família", "Ciutadella de Barcelona", "Castell de Montjuïc", "Drassanes Reials", "Palau de la Generalitat", "Casa de la Ciutat de Barcelona", "Llotja de Mar", "Palau Reial Major", "Palau Reial del Pla de Palau", "Basílica de la Mercè", "Convent de Santa Caterina", "Hospital de la Santa Creu"].map(spatialNorm));
 const majorLandmarks=new Set(["Catedral de Barcelona", "Santa Maria del Mar", "Santa Maria del Pi", "Sant Pau del Camp", "Sant Pere de les Puel·les", "Monestir de Pedralbes", "Santa Anna", "Sants Just i Pastor", "Sant Felip Neri", "Sant Agustí", "Convent de Santa Caterina", "Sagrada Família", "Gran Teatre del Liceu", "Teatre Principal", "Llotja de Mar", "Antiga Duana de Barcelona", "Palau Reial del Pla de Palau", "Palau Reial Major", "Palau Reial Menor", "Drassanes Reials", "Hospital de la Santa Creu", "Ciutadella de Barcelona", "Castell de Montjuïc", "Monument a Colom", "Cascada Monumental de la Ciutadella", "Arc de Triomf", "Torre del Rellotge del port", "Portal del Bisbe", "Mercat de la Boqueria", "Casa de la Ciutat de Barcelona", "Palau de la Generalitat", "Capella de Santa Àgata", "Santa Catalina", "Parc de la Ciutadella", "Església de Betlem", "Basílica de la Mercè"].map(spatialNorm));
@@ -2038,10 +2172,31 @@ function spatialSuggestions(){
  const island=document.createElement('section');island.id='spatialIsland';island.setAttribute('aria-label','Suggeriments d’edificis');host.append(island);L.DomEvent.disableClickPropagation(island);L.DomEvent.disableScrollPropagation(island);
  let timer,closed=false,version=0,renderKey='',disposeGallery=null,wdAbort=null,modelKey='',candidateCache=[],modelValid=false;
  const pending=new Set();
- let hoverPin=null,hoverRow=null;
+ let hoverPin=null,hoverRow=null,hoverFootprint=null;
+ const footprintCache=new Map();
+ let footprintPane=null,footprintWarm=false;
+ function clearHoverFootprint(){if(hoverFootprint){hoverFootprint.remove();hoverFootprint=null}}
+ function showHoverFootprint(item,row,pin,label){
+  const key=JSON.stringify([item.name,item.p,record.code,record.year,record.corners,record.size,record.kind]),alive=()=>!closed&&map===m&&r===record&&!island.hidden&&hoverPin===pin&&hoverRow===row&&row.isConnected;
+  // Reuse the existing catalogue promise; moving the cursor never spawns independent requests.
+  spatialReferenceIndex().then(index=>{
+   if(!alive())return;
+   let shape=footprintCache.get(key);
+   if(shape===undefined){shape=buildSuggestedFootprint(index,record,item);footprintCache.set(key,shape);if(footprintCache.size>80)footprintCache.delete(footprintCache.keys().next().value)}
+   if(!shape||!alive())return;
+   clearHoverFootprint();
+   if(!footprintPane){footprintPane=m.createPane('suggestedFootprintPane');footprintPane.style.zIndex='430';footprintPane.style.pointerEvents='none'}
+   hoverFootprint=L.imageOverlay(shape.url,shape.bounds,{pane:'suggestedFootprintPane',opacity:.5,interactive:false,className:'suggestedFootprintMask',alt:''}).addTo(m);
+   hoverFootprint.getElement()?.setAttribute('aria-hidden','true');
+   label.textContent=item.name+' · silueta orientativa · '+(shape.count===1?'1 contorn de referència':shape.count+' contorns comparables')+' · '+(shape.years[0]===shape.years[1]?shape.years[0]:shape.years.join('–'));
+   label.title='Silueta orientativa · aproximació a partir de contorns del catàleg, no un contorn verificat';
+   pin.getTooltip()?.update();
+  }).catch(()=>{}); // A failed catalogue request leaves the ordinary hover pin working.
+ }
+
  function clearHoverPin(row=null){
   if(row&&hoverRow!==row)return;
-  if(hoverPin){hoverPin.remove();hoverPin=null}
+  clearHoverFootprint();if(hoverPin){hoverPin.remove();hoverPin=null}
   if(hoverRow){hoverRow.classList.remove('spatialPinActive');hoverRow=null}
  }
  function previewHover(item,mode,row){
@@ -2054,7 +2209,7 @@ function spatialSuggestions(){
   hoverPin=L.marker(ll(p),{icon,interactive:false,keyboard:false,zIndexOffset:10000}).addTo(m);
   const label=document.createElement('span');label.textContent=item.name+' · posició aproximada';
   hoverPin.bindTooltip(label,{permanent:true,direction:'top',offset:[0,-38],className:'suggestedHoverLabel',opacity:1,interactive:false}).openTooltip();
-  hoverRow=row;row.classList.add('spatialPinActive');
+  hoverRow=row;row.classList.add('spatialPinActive');showHoverFootprint(item,row,hoverPin,label);
  }
  function resetWork(){clearHoverPin();disposeGallery?.();disposeGallery=null;wdAbort?.abort();wdAbort=null;for(const t of pending)clearTimeout(t);pending.clear();version++}
  function hide(){
@@ -2171,6 +2326,7 @@ function spatialSuggestions(){
    if(!modelValid){empty(hasCorners?'Revisa la superposició.':fit?'Inicia la georeferència per obtenir suggeriments.':'Identifica dos edificis per georeferenciar el plànol.');return}
    ctx.header.insertBefore(text('small',visible.length+' · per verificar'),ctx.close);
    if(!visible.length){empty('Cap edifici nou en aquesta zona.');return}
+   if(!footprintWarm){footprintWarm=true;spatialReferenceIndex().catch(()=>{footprintWarm=false})}
    rail(visible,'suggestions',ctx.token);
   }catch(error){console.warn('Atles · suggeriments',error);resetWork();renderKey='';island.replaceChildren(text('div','No s’han pogut actualitzar els suggeriments.','spatialEmpty'),makeButton('Torna-ho a provar',update))}
  }
@@ -2256,6 +2412,8 @@ const spatialStyle=document.createElement('style');spatialStyle.textContent=`
 .leaflet-tooltip.suggestedHoverLabel{pointer-events:none!important;background:#212321eb;border:1px solid #f28a7080;color:#fff4ee;border-radius:5px;padding:4px 7px;font-size:11px;line-height:1.3;box-shadow:0 2px 8px #0006;white-space:normal;width:max-content;max-width:230px}
 .leaflet-tooltip-top.suggestedHoverLabel:before{border-top-color:#212321eb}
 #spatialIsland .spatialRow.spatialPinActive{border-color:var(--accent,#f28a70);background:#f28a7022}
+/* The preview lives below the pin, at the scale of the historical map. */
+.suggestedFootprintMask{pointer-events:none!important;filter:blur(2.4px);mix-blend-mode:normal;image-rendering:auto}
 /* Stable geometry throughout suggestions, lookup, and references. */
 #spatialIsland{
  box-sizing:border-box!important;display:flex!important;flex-direction:column!important;
