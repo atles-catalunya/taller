@@ -12,8 +12,8 @@ concurrency:
 jobs:
   build:
     name: Universal macOS (.dmg)
-    runs-on: macos-latest
-    timeout-minutes: 45
+runs-on: macos-15-intel
+timeout-minutes: 45
     defaults:
       run:
         working-directory: desktop
