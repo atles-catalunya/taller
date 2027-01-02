@@ -1264,7 +1264,25 @@ function spatialSuggestions(){
  const island=document.createElement('section');island.id='spatialIsland';island.setAttribute('aria-label','Suggeriments d’edificis');host.append(island);L.DomEvent.disableClickPropagation(island);L.DomEvent.disableScrollPropagation(island);
  let timer,closed=false,version=0,renderKey='',disposeGallery=null,wdAbort=null,modelKey='',candidateCache=[],modelValid=false;
  const pending=new Set();
- function resetWork(){disposeGallery?.();disposeGallery=null;wdAbort?.abort();wdAbort=null;for(const t of pending)clearTimeout(t);pending.clear();version++}
+ let hoverPin=null,hoverRow=null;
+ function clearHoverPin(row=null){
+  if(row&&hoverRow!==row)return;
+  if(hoverPin){hoverPin.remove();hoverPin=null}
+  if(hoverRow){hoverRow.classList.remove('spatialPinActive');hoverRow=null}
+ }
+ function previewHover(item,mode,row){
+  if(mode!=='suggestions'||closed||map!==m||r!==record||island.hidden||!row.isConnected)return;
+  const p=item.p;
+  if(!Array.isArray(p)||p.length!==2||!p.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=record.size[i])||!m.getBounds().contains(ll(p))){clearHoverPin();return}
+  if(hoverRow===row&&hoverPin)return;
+  clearHoverPin();
+  const icon=L.divIcon({className:'suggestedHoverPin',html:'<span class="suggestedHoverTarget"></span><span class="suggestedHoverHead"><span></span></span>',iconSize:[32,42],iconAnchor:[16,37]});
+  hoverPin=L.marker(ll(p),{icon,interactive:false,keyboard:false,zIndexOffset:10000}).addTo(m);
+  const label=document.createElement('span');label.textContent=item.name+' · posició aproximada';
+  hoverPin.bindTooltip(label,{permanent:true,direction:'top',offset:[0,-38],className:'suggestedHoverLabel',opacity:1,interactive:false}).openTooltip();
+  hoverRow=row;row.classList.add('spatialPinActive');
+ }
+ function resetWork(){clearHoverPin();disposeGallery?.();disposeGallery=null;wdAbort?.abort();wdAbort=null;for(const t of pending)clearTimeout(t);pending.clear();version++}
  function hide(){
   if(contourLookup.open){closeContourLookup(true);return}
   island.hidden=true;clearTimeout(timer);resetWork();island.replaceChildren();renderKey='';toggle.setAttribute('aria-pressed','false')
@@ -1301,7 +1319,7 @@ function spatialSuggestions(){
  }
  function rail(items,mode,token){
   const current=()=>!closed&&token===version&&map===m&&r===record&&!island.hidden;
-  const list=text('div','','spatialList'),date=Number(String(record.year||'').match(/\b\d{4}\b/)?.[0]);island.append(list);horizontalWheel(list);
+  const list=text('div','','spatialList'),date=Number(String(record.year||'').match(/\b\d{4}\b/)?.[0]);island.append(list);horizontalWheel(list);list.addEventListener('scroll',()=>clearHoverPin(),{passive:true});
   wdAbort=new AbortController();const signal=wdAbort.signal;let loaded=0;
   const more=makeButton('Més →',()=>addPage(),'spatialMore');more.setAttribute('aria-label','Mostra més edificis');
   function addPage(){
@@ -1309,7 +1327,7 @@ function spatialSuggestions(){
    for(const item of items.slice(loaded,loaded+24)){
     const row=text('div','','spatialRow');row.dataset.importance=String(item.importance);
     const add=makeButton('',()=>{
-     if(!edit||freeze)return;
+     clearHoverPin();if(!edit||freeze)return;
      if(mode==='search')selectLookupBuilding(item.name);
      else if(zoneIndex===null){selectZone(-1,item.name);msg('Verifica la identificació i dibuixa el contorn.')}
      update();
@@ -1321,6 +1339,12 @@ function spatialSuggestions(){
      const a=text('a','WD','spatialWikidata');a.href='https://www.wikidata.org/wiki/'+item.qid;a.target='_blank';a.rel='noopener noreferrer';a.title='Wikidata · '+item.name;a.setAttribute('aria-label',a.title);row.append(a);
      if(!rows.has(item.qid))rows.set(item.qid,[]);rows.get(item.qid).push({row,meta,item,thumb});
     }
+    // Pointer hover and keyboard focus share one transient, non-interactive map marker.
+    row.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')previewHover(item,mode,row)});
+    row.addEventListener('pointerleave',()=>clearHoverPin(row));
+    row.addEventListener('pointercancel',()=>clearHoverPin(row));
+    add.addEventListener('focus',()=>previewHover(item,mode,row));
+    row.addEventListener('focusout',e=>{if(!row.contains(e.relatedTarget))clearHoverPin(row)});
     list.append(row);
    }
    loaded+=24;if(loaded<items.length)list.append(more);
@@ -1379,7 +1403,7 @@ function spatialSuggestions(){
  function lookupChanged(){if(closed)return;clearTimeout(timer);if(contourLookup.open&&island.hidden){island.hidden=false;toggle.setAttribute('aria-pressed','true')}update()}
  function schedule(){if(closed||island.hidden)return;clearTimeout(timer);timer=setTimeout(update,180)}
  island.addEventListener('keydown',e=>{if(e.key==='Escape'&&contourLookup.open){e.preventDefault();closeContourLookup(true)}});
- m.on('moveend zoomend resize',schedule);document.addEventListener('atles-contour',schedule);document.addEventListener('atles-search',lookupChanged);
+ m.on('movestart zoomstart',()=>clearHoverPin());m.on('moveend zoomend resize',schedule);document.addEventListener('atles-contour',schedule);document.addEventListener('atles-search',lookupChanged);
  m.on('unload',()=>{closed=true;clearTimeout(timer);resetWork();document.removeEventListener('atles-contour',schedule);document.removeEventListener('atles-search',lookupChanged);island.remove()});update();
 }
 const spatialStyle=document.createElement('style');spatialStyle.textContent=`
@@ -1448,6 +1472,16 @@ const spatialStyle=document.createElement('style');spatialStyle.textContent=`
 @media(max-width:1000px){#zoneEditor #contourVertices{display:none}#spatialIsland{width:calc(100% - 85px)}#zoneEditor .contourSearch{width:200px}}
 @media(max-width:720px){#zoneEditor .contourBar{flex-wrap:wrap;justify-content:center}#zoneEditor .contourSearch{width:100%}#zoneEditor #actions{flex:1}#zoneEditor #contourDetails{flex:none}#spatialIsland{width:calc(100% - 64px);left:auto;right:5px;transform:none}.spatialHead small{max-width:35%}#workspace.building-mode #msg{bottom:100px}}
 
+/* Transient geographic preview. CSS transforms apply to the pin head, never Leaflet's marker positioning. */
+.suggestedHoverPin{pointer-events:none!important;background:transparent;border:0;overflow:visible;filter:drop-shadow(0 1px 3px #0009)}
+.suggestedHoverTarget{position:absolute;left:9px;top:30px;width:14px;height:14px;border-radius:100%;background:#f28a7040;border:1.5px solid #f28a70;box-sizing:border-box}
+.suggestedHoverHead{position:absolute;left:5px;top:10px;width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--accent,#f28a70);border:2px solid #fff5e8;box-sizing:border-box;animation:suggestedDrop .16s ease-out}
+.suggestedHoverHead>span{position:absolute;inset:6px;border-radius:50%;background:#fff5e8}
+@keyframes suggestedDrop{from{transform:translateY(-7px) rotate(-45deg);opacity:.3}to{transform:rotate(-45deg);opacity:1}}
+@media(prefers-reduced-motion:reduce){.suggestedHoverHead{animation:none}}
+.leaflet-tooltip.suggestedHoverLabel{pointer-events:none!important;background:#212321eb;border:1px solid #f28a7080;color:#fff4ee;border-radius:5px;padding:4px 7px;font-size:11px;line-height:1.3;box-shadow:0 2px 8px #0006;white-space:normal;width:max-content;max-width:230px}
+.leaflet-tooltip-top.suggestedHoverLabel:before{border-top-color:#212321eb}
+#spatialIsland .spatialRow.spatialPinActive{border-color:var(--accent,#f28a70);background:#f28a7022}
 /* Stable geometry throughout suggestions, lookup, and references. */
 #spatialIsland{
  box-sizing:border-box!important;display:flex!important;flex-direction:column!important;
