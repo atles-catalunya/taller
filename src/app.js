@@ -1,12 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),clone=structuredClone,eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-<<<<<<< HEAD
 const fields={title:'Títol',year:'Publicació · any o interval',author:'Autoria o atribució',kind:'Tipologia',provider:'Institució',url:'Fitxa institucional',rights:'Drets declarats',qid:'Wikidata · QID de l’obra',notes:'Observacions',orig:'Transcripció original',ca:'Traducció al català',place:'Indret',role:'Funció',point:'Posició',zones:'Edificis',corners:'Ajust del plànol',genealogy:'Genealogia',view:'Camp de visió'};
 const data=DB.records||{}, catalogue=new URL(window.ATLES_CATALOGUE_URL||'https://atles.es/'), key='atles-taller-01-', session=crypto.randomUUID?.()||String(Math.random()),shared=window.ATLES_TEAM===true,stored=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
-=======
-const fields={title:'Títol',year:'Any o interval',author:'Autoria o atribució',kind:'Tipologia',provider:'Institució',url:'Fitxa institucional',rights:'Drets declarats',qid:'Wikidata · QID de l’obra',notes:'Observacions',orig:'Transcripció original',ca:'Traducció al català',place:'Indret',role:'Funció',point:'Posició',zones:'Edificis',corners:'Ajust del plànol',genealogy:'Genealogia',view:'Camp de visió'};
-const data=DB.records||{}, catalogue=new URL(window.ATLES_CATALOGUE_URL||'https://atles.es/'), key='atles-taller-01-', session=crypto.randomUUID?.()||String(Math.random()),shared=location.pathname==='/shared',stored=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
 let zoneIndex=null,undoStack=[],redoStack=[],lastState=null,lastGroup='',lastTime=0,viewMemory=null;
 let id,r,base,edit=false,tab=0,map,layer,photo,pts=[],draft,epoch='1700',opacity=.52,handles=[],last,locked=false,dirty=false;
 const info=t=>$('status').textContent=t,msg=t=>$('msg').textContent=t;
@@ -37,11 +32,7 @@ async function lease(action){
 setInterval(async()=>{if(edit&&shared&&!await lease('renew')){edit=false;render();info('Reserva perduda. Esborrany local conservat. Torna a entrar.')}},45000);
 async function openRecord(k,want=false){
  if(edit&&shared)await lease('release');
-<<<<<<< HEAD
  id=k;base=data[id];for(let k of Object.keys(extraFields))base[k]??='';base.genealogy??=[];base.view??=[];edit=want&&await lease('start');
-=======
- id=k;base=data[id];base.genealogy??=[];base.view??=[];edit=want&&await lease('start');
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
  draft=edit&&stored(key+id)||{record:clone(base),pts:[],evidence:{},origin:clone(base)};
  draft.origin.view??=[];draft.record.view??=[];draft.origin.genealogy??=[];draft.record.genealogy??=[];if(!eq(draft.origin,base)){
  let next=clone(base),conflicts=[];
@@ -54,11 +45,7 @@ async function openRecord(k,want=false){
  if(edit){draft.origin=clone(base);draft.record=next}
  }
  r=draft.record;pts=draft.pts||[];zoneIndex=draft.zoneIndex??null;undoStack=[];redoStack=[];lastGroup='';lastState=snapshot();viewMemory=null;tab=0;dirty=false;epoch=cityOfSheet()!=='Barcelona'||/territorial|regional/.test(clean(base.kind))?'OpenStreetMap':+base.year>=1827?'1903':+base.year>=1725?'1750':'1700';$('landing').hidden=true;$('workspace').hidden=false;document.querySelector('footer').hidden=false;$('back').href=new URL('#'+r.code,catalogue).href;render();buttons();
-<<<<<<< HEAD
  info(edit?(shared?'Reserva activa · 15 min després d’enviar':'Edició local · Només es publica després de revisar la proposta'):want?'Fitxa reservada o servei no disponible · Només lectura':'Consulta pública · Versió publicada');
-=======
- info(edit?(shared?'Reserva activa · 15 min després d’exportar':'Edició local · Només es publica després de revisar la proposta'):want?'Fitxa reservada o servei no disponible · Només lectura':'Consulta pública · Versió publicada');
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
 }
 function button(box,text,fn,cls=''){let b=document.createElement('button');b.textContent=text;b.onclick=fn;b.className=cls;$(box).append(b);return b}
 function link(url,label){return /^https?:\/\//.test(url||'')?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(label)+'</a>':esc(label)}
@@ -115,14 +102,10 @@ function scan(){
  $('form').insertAdjacentHTML('beforeend','<p class="zone-help">Fes doble clic sobre un contorn per editar-lo. Per dibuixar-ne un de nou, prem «Nou contorn».</p><div id="zoneList"></div><div id="zoneEditor"></div>');
  zones();zoneEditor();
  if(isMap())button('tools','Georeferencia',()=>{if(zoneIndex!==null)return msg('Desa o cancel·la el contorn obert.');tab=3;render()});
-<<<<<<< HEAD
  map.on('click',e=>{if(freeze||zoneIndex===null||e.originalEvent?.target?.closest?.('.handle'))return;let [w,h]=r.size,x=Math.round(e.latlng.lng),y=-Math.round(e.latlng.lat);if(x>=0&&x<=w&&y>=0&&y<=h&&!eq(pts.at(-1),[x,y])){pts.push(snapPoint([x,y]));save();draw()}});map.doubleClickZoom.disable()
-=======
- map.on('click',e=>{if(zoneIndex===null||e.originalEvent?.target?.closest?.('.handle'))return;let [w,h]=r.size,x=Math.round(e.latlng.lng),y=-Math.round(e.latlng.lat);if(x>=0&&x<=w&&y>=0&&y<=h&&!eq(pts.at(-1),[x,y])){pts.push([x,y]);save();draw()}});map.doubleClickZoom.disable()
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
  }else{$('form').insertAdjacentHTML('beforeend','<div id="zoneList"></div>');zones()}
  }
- draw()
+ draw();if(tab===1)spatialSuggestions()
 }
 function valid(p){
  const cross=([a,b],[c,d],[x,y])=>(c-a)*(y-b)-(d-b)*(x-a),n=p.length;
@@ -136,15 +119,9 @@ function zoneEditor(){
  $('building').value=draft.name||'';$('buildingQ').value=draft.qid||'';
  for(let k of ['building','buildingQ'])$(k).oninput=()=>{draft[k==='building'?'name':'qid']=$(k).value;save('zone-'+k)};
  button('actions','Desa el contorn',()=>{let name=draft.name.trim(),qid=draft.qid.trim();if(name!==draft.selection||!cityGroups().flat().includes(name))return msg('Selecciona un edifici de la llista.');if(!name||pts.length<3||!valid(pts)||qid&&!/^Q[1-9]\d*$/.test(qid))return msg('Comprova el nom i el polígon sense creuaments.');
-<<<<<<< HEAD
  let z={...(zoneIndex>=0?r.zones[zoneIndex]:{}),name,qid,...(cityOfSheet()?{city:cityOfSheet()}:{}),confidence:$('certaintyZone').value,evidence:$('evidenceZone').value,points:clone(pts)};if(zoneIndex>=0)r.zones[zoneIndex]=z;else r.zones.push(z);
  pts=[];zoneIndex=null;draft.name='';draft.qid='';save();zones();zoneEditor();draw();proof();msg('Contorn desat.')},'primary');
  picker();selectZoneInfo();
-=======
- let z={...(zoneIndex>=0?r.zones[zoneIndex]:{}),name,qid,...(cityOfSheet()?{city:cityOfSheet()}:{}),points:clone(pts)};if(zoneIndex>=0)r.zones[zoneIndex]=z;else r.zones.push(z);
- pts=[];zoneIndex=null;draft.name='';draft.qid='';save();zones();zoneEditor();draw();proof();msg('Contorn desat.')},'primary');
- picker();
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
  button('actions','Cancel·la',()=>{zoneIndex=null;pts=[];draft.name='';draft.qid='';save();zones();zoneEditor();draw()});
 }
 function selectZone(i,name=''){
@@ -269,15 +246,10 @@ $('send').onclick=()=>{
  if(pendingGeo)return message('Desa o cancel·la la previsualització del mapa abans d’exportar.');
  if(document.querySelector('#pair .current small')?.textContent==='Prem la línia')return message('Prem la línia i desa la relació pendent abans d’exportar.');
  if(zoneIndex!==null)return message('Hi ha un contorn obert. A Edificis, prem «Desa el contorn» o «Cancel·la» abans d’exportar.');
-<<<<<<< HEAD
  for(const k of ['event','drawing','plate','impression','digitised'])if(r[k]&&!/^(?:c\. ?)?[0-9]{4}(?:[-–][0-9]{4})?$/.test(r[k]))return message('Revisa la data de '+fields[k]+' (p. ex. 1572 o 1572–1576).');
  const keys=changed();
  if(!keys.length)return message('Encara no has modificat cap camp. Els canvis es desen automàticament.');
  if(r.regions&&JSON.parse(r.regions).some(v=>!v.text.trim()||!v.lang.trim()))return message('Completa la llengua i el text original dels fragments.');
-=======
- const keys=changed();
- if(!keys.length)return message('No hi ha canvis desats per exportar. Desa primer els canvis a la fitxa.');
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
  if(r.qid&&!/^Q[1-9]\d*$/.test(r.qid))return message('Revisa el QID de la fitxa.');
  if(keys.includes('zones')&&r.zones.some(z=>!base.zones.some(old=>eq(z,old))&&!cityGroups().flat().includes(z.name)))return message('Selecciona cada edifici modificat a la llista de la ciutat.');
  $('exName').value=draft.author||'';
@@ -318,35 +290,24 @@ $('send').onclick=()=>{
     message('Descàrrega sol·licitada. Si cal, pots tornar a descarregar el mateix fitxer.');
     link.textContent='Torna a descarregar';
     
-<<<<<<< HEAD
     
-=======
-    if(shared)lease('finish').then(()=>{edit=false;render()});
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
     info('Proposta preparada · Pendent de pujar a GitHub');
    };
    link.textContent='Descarrega el JSON';
    $('altSave').href='data:application/json;charset=utf-8,'+encodeURIComponent(raw);
    $('altSave').download=link.download;
-<<<<<<< HEAD
    if(shared){
  $('teamSend')?.remove();let submit=button('exReady','Envia a revisió',async()=>{
  submit.disabled=true;try{const res=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session,proposal:JSON.parse(raw)})});if(!res.ok)throw Error((await res.json()).error||'Reserva perduda');edit=false;render();message('Enviada a revisió. Reserva de 15 minuts.');}catch(e){submit.disabled=false;message(e.message)}
  },'primary');message('Envia la proposta a una altra persona per revisar-la. Pots conservar una còpia JSON.');submit.id='teamSend';$('exReady').prepend(submit);submit.focus()
  }else link.focus({preventScroll:true});
-=======
-   link.focus({preventScroll:true});
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
   }catch(err){message('Error en preparar la proposta · '+err.message)}
  };
 };
 $('importBtn').onclick=()=>$('file').click();$('file').onchange=async e=>{
  try{let p=JSON.parse(await e.target.files[0].text());if(p.id!==id||p.format!=='atles-1'||p.image!==base.image||p.code!==base.code)throw Error('Obre la fitxa de la mateixa digitalització.');
  let proposed=clone(r);for(let c of p.changes){let k=c.key;if(!Object.hasOwn(fields,k)||!eq(proposed[k],c.before)&&!eq(proposed[k],c.after))throw Error('Conflicte al camp '+k+'. Es conserva la versió local.');
-<<<<<<< HEAD
  if(k==='regions'&&c.after){let arr=JSON.parse(c.after);if(!Array.isArray(arr)||!arr.every(x=>Array.isArray(x.a)&&Array.isArray(x.b)&&typeof x.text==='string'&&typeof x.lang==='string'&&typeof x.ca==='string'))throw Error('Fragments incorrectes')}
-=======
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
  if(k==='view'){if(!Array.isArray(c.after)||![0,3].includes(c.after.length)||!c.after.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85))throw Error('Camp de visió incorrecte')}else if(k==='genealogy'){if(!Array.isArray(c.after)||!c.after.every(x=>x&&/^\d{20}$/.test(x.peer)&&Object.hasOwn(modes,x.mode)&&levels.includes(x.level)&&typeof x.note==='string'))throw Error('Genealogia incorrecta')}else if(['zones','point','corners'].includes(k)){let pair=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite);if(!(k==='point'?c.after===null||pair(c.after):Array.isArray(c.after)&&(k==='zones'?c.after.every(z=>typeof z.name==='string'&&Array.isArray(z.points)&&z.points.every(pair)&&valid(z.points)):([0,4].includes(c.after.length)&&c.after.every(pair)))))throw Error('Geometria incorrecta')}else if(typeof c.after!=='string')throw Error('Valor incorrecte');proposed[k]=c.after}
  if(proposed.view?.length&&(!eq(proposed.point,proposed.view[0])||proposed.role!=='viewpoint'))throw Error('Revisa el punt de vista');
  r=proposed;for(let c of p.changes)draft.evidence[c.key]=String(c.source||'');save();render();info('Proposta incorporada a l’esborrany local.')
@@ -1025,7 +986,6 @@ async function family(){
  }catch{if(serial===sessionNo)$('chosen').textContent='No s’ha pogut carregar el catàleg. Torna a obrir Genealogia.'}
 }
 
-<<<<<<< HEAD
 const extraFields={event:'Esdeveniment representat',drawing:'Dibuix original',plate:'Gravat de la planxa',impression:'Impressió de l’exemplar',digitised:'Digitalització',holdingCity:'Ciutat de conservació',reviewState:'Revisió editorial',regions:'Fragments de text'};
 Object.assign(fields,extraFields);
 let magnet=true,freeze=false;
@@ -1104,8 +1064,31 @@ document.addEventListener('keydown',e=>{
 });
 const skin=document.createElement('style');skin.textContent='#form details{border-bottom:1px solid #434343;padding:10px 0;margin-bottom:7px}#form summary{font-size:13px;font-weight:600;cursor:pointer}#form fieldset{border:1px solid #555;margin:12px 0;padding:8px}#tools{flex-wrap:wrap;height:auto;overflow:auto;max-height:112px}.mostra{width:min(760px,91vw);max-height:90dvh;border:0;border-radius:14px;padding:24px;color:#242320;background:#fffcf6}.mostra button{float:right}.sheetPreview{position:relative}.sheetPreview img{display:block;width:100%}.sheetPreview svg{position:absolute;inset:0;width:100%;height:100%;fill:#aa372447;stroke:#aa3724;stroke-width:2;cursor:pointer}.sheetPreview polygon:hover{fill:#aa372486}.mostra p{white-space:pre-wrap;overflow-wrap:anywhere}.mostra::backdrop{background:#0009}.insertPoint{background:#f4b387;border:2px solid #2c2119;border-radius:100%}';document.head.append(skin);
 
-=======
->>>>>>> fb277c5adb5456ac3d28ca2feb53d7e04d23c460
+// Atles: suggeriments espacials, sense identificació automàtica.
+function spatialSuggestions(){
+ if(!edit||!isMap()||!r.size||r.corners?.length!==4||cityOfSheet()!=='Barcelona')return;
+ const m=map,record=r,host=$('view');
+ const [a,b,c,d]=r.corners.map(p=>L.CRS.EPSG3857.project(geoLL(p)));
+ const u=b.subtract(c),v=d.subtract(c),s=a.subtract(b).add(c).subtract(d),det=u.x*v.y-u.y*v.x;
+ if(!Number.isFinite(det)||Math.abs(det)<1e-9)return;
+ const g=(s.x*v.y-s.y*v.x)/det,h=(u.x*s.y-u.y*s.x)/det;
+ const B=b.multiplyBy(1+g).subtract(a),D=d.multiplyBy(1+h).subtract(a);
+ function locate(geo){const p=L.CRS.EPSG3857.project(geoLL(geo)),q=p.subtract(a),U=B.subtract(p.multiplyBy(g)),V=D.subtract(p.multiplyBy(h)),k=U.x*V.y-U.y*V.x;if(Math.abs(k)<1e-9)return null;return [(q.x*V.y-q.y*V.x)/k*r.size[0],(U.x*q.y-U.y*q.x)/k*r.size[1]]}
+ const candidates=cityGroups().flat().flatMap(name=>{const qid=buildings[name]?.[3]||'',geo=geoByQ[qid]||geoByName[name];if(!geo)return [];const p=locate(geo);return p&&p.every((x,i)=>Number.isFinite(x)&&x>=0&&x<=r.size[i])?[{name,qid,p}]:[]});
+ const island=document.createElement('section');island.id='spatialIsland';island.setAttribute('aria-label','Suggeriments d’edificis');host.append(island);
+ const toggle=button('tools','Suggeriments',()=>{island.hidden=!island.hidden;if(!island.hidden)update()});
+ let timer,closed=false,version=0;const cache=new Map();
+ async function details(qid){if(!/^Q\d+$/.test(qid))return {};if(!cache.has(qid))cache.set(qid,(async()=>{try{const res=await fetch('https://www.wikidata.org/wiki/Special:EntityData/'+qid+'.json',{signal:AbortSignal.timeout(9000)});if(!res.ok)return {};const e=(await res.json()).entities[qid],claims=e.claims||{},image=claims.P18?.[0]?.mainsnak?.datavalue?.value;const year=k=>{const t=claims[k]?.[0]?.mainsnak?.datavalue?.value;return t?.precision>=9?Number(t.time.match(/^([+-]\d+)-/)?.[1]):null};return {image,from:year('P571'),until:year('P576')}}catch{return {}}})());return cache.get(qid)}
+ function update(){if(closed||map!==m||r!==record||island.hidden)return;const token=++version;island.replaceChildren();const header=document.createElement('div');header.className='spatialHead';header.textContent='Edificis en aquesta zona';const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Amaga suggeriments');close.onclick=()=>island.hidden=true;header.append(close);island.append(header);
+ const bounds=m.getBounds(),center=m.getCenter(),used=new Set(r.zones.map(z=>clean(z.name)));const visible=candidates.filter(x=>!used.has(clean(x.name))&&bounds.contains(ll(x.p))).sort((x,y)=>center.distanceTo(L.latLng(ll(x.p)))-center.distanceTo(L.latLng(ll(y.p))));
+ const note=document.createElement('small');note.textContent=visible.length+' coincidències geogràfiques · per verificar';island.append(note);if(zoneIndex!==null){note.textContent='Desa o cancel·la el contorn per continuar.';return}if(!visible.length)return;
+ const list=document.createElement('div');list.className='spatialList';island.append(list);const date=Number(String(r.year||'').match(/\b\d{4}\b/)?.[0]);
+ for(const item of visible.slice(0,12)){const row=document.createElement('div');row.className='spatialRow';const label=document.createElement('div');label.textContent=item.name;const meta=document.createElement('small');meta.textContent='Posició aproximada';label.append(meta);const add=document.createElement('button');add.textContent='Dibuixa';add.onclick=()=>{if(zoneIndex!==null)return;selectZone(-1,item.name);if(zoneIndex!==-1)return;draft.name=draft.selection=item.name;draft.qid=item.qid;save();zoneEditor();draw();msg('Identificació suggerida. Verifica-la a la làmina i dibuixa el contorn.');};row.append(label,add);list.append(row);if(item.qid){const link=document.createElement('a');link.href='https://www.wikidata.org/wiki/'+item.qid;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Wikidata';label.append(link);details(item.qid).then(info=>{if(closed||token!==version)return;if(date&&((info.from&&info.from>date)||(info.until&&info.until<date))){meta.textContent='Cronologia incompatible o incerta · revisa';row.style.opacity='.65'}if(typeof info.image==='string'){const a=document.createElement('a');a.href='https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(info.image);a.target='_blank';a.rel='noopener noreferrer';a.title='Imatge de referència · autoria i llicència a Commons';const img=document.createElement('img');img.alt='Referència: '+item.name;img.loading='lazy';img.src='https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(info.image)+'?width=160';img.onerror=()=>a.remove();a.append(img);row.prepend(a)}})}}
+ }
+ const schedule=()=>{clearTimeout(timer);timer=setTimeout(update,250)};m.on('moveend zoomend resize',schedule);document.addEventListener('atles-contour',schedule);m.on('unload',()=>{closed=true;clearTimeout(timer);document.removeEventListener('atles-contour',schedule);island.remove()});update();
+}
+const spatialStyle=document.createElement('style');spatialStyle.textContent=`#spatialIsland{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:900;width:min(340px,75%);background:#242624ed;color:#eee;border:1px solid #666;border-radius:14px;padding:12px;box-shadow:0 5px 22px #0007;backdrop-filter:blur(12px)}#spatialIsland[hidden]{display:none} .spatialHead,.spatialRow{display:flex;align-items:center;gap:9px;justify-content:space-between}.spatialHead{font-weight:650}.spatialList{max-height:220px;overflow:auto}.spatialRow{border-top:1px solid #555;padding:8px 0;font-size:13px}.spatialRow>div{flex:1}.spatialRow small,.spatialRow a{display:block;font-size:11px;color:#ccc}.spatialRow img{width:52px;height:52px;object-fit:cover;border-radius:6px}#spatialIsland small{font-size:11px;color:#bbb}`;document.head.append(spatialStyle);
+
 start();
 
 /* Fluent UI System Icons

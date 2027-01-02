@@ -879,7 +879,7 @@ function scan(){
  map.on('click',e=>{if(freeze||zoneIndex===null||e.originalEvent?.target?.closest?.('.handle'))return;let [w,h]=r.size,x=Math.round(e.latlng.lng),y=-Math.round(e.latlng.lat);if(x>=0&&x<=w&&y>=0&&y<=h&&!eq(pts.at(-1),[x,y])){pts.push(snapPoint([x,y]));save();draw()}});map.doubleClickZoom.disable()
  }else{$('form').insertAdjacentHTML('beforeend','<div id="zoneList"></div>');zones()}
  }
- draw()
+ draw();if(tab===1)spatialSuggestions()
 }
 function valid(p){
  const cross=([a,b],[c,d],[x,y])=>(c-a)*(y-b)-(d-b)*(x-a),n=p.length;
@@ -1837,6 +1837,31 @@ document.addEventListener('keydown',e=>{
  if(tab===1&&!freeze&&zoneIndex!==null&&e.key==='Backspace'){e.preventDefault();pts.pop();save();draw()}
 });
 const skin=document.createElement('style');skin.textContent='#form details{border-bottom:1px solid #434343;padding:10px 0;margin-bottom:7px}#form summary{font-size:13px;font-weight:600;cursor:pointer}#form fieldset{border:1px solid #555;margin:12px 0;padding:8px}#tools{flex-wrap:wrap;height:auto;overflow:auto;max-height:112px}.mostra{width:min(760px,91vw);max-height:90dvh;border:0;border-radius:14px;padding:24px;color:#242320;background:#fffcf6}.mostra button{float:right}.sheetPreview{position:relative}.sheetPreview img{display:block;width:100%}.sheetPreview svg{position:absolute;inset:0;width:100%;height:100%;fill:#aa372447;stroke:#aa3724;stroke-width:2;cursor:pointer}.sheetPreview polygon:hover{fill:#aa372486}.mostra p{white-space:pre-wrap;overflow-wrap:anywhere}.mostra::backdrop{background:#0009}.insertPoint{background:#f4b387;border:2px solid #2c2119;border-radius:100%}';document.head.append(skin);
+
+// Atles: suggeriments espacials, sense identificació automàtica.
+function spatialSuggestions(){
+ if(!edit||!isMap()||!r.size||r.corners?.length!==4||cityOfSheet()!=='Barcelona')return;
+ const m=map,record=r,host=$('view');
+ const [a,b,c,d]=r.corners.map(p=>L.CRS.EPSG3857.project(geoLL(p)));
+ const u=b.subtract(c),v=d.subtract(c),s=a.subtract(b).add(c).subtract(d),det=u.x*v.y-u.y*v.x;
+ if(!Number.isFinite(det)||Math.abs(det)<1e-9)return;
+ const g=(s.x*v.y-s.y*v.x)/det,h=(u.x*s.y-u.y*s.x)/det;
+ const B=b.multiplyBy(1+g).subtract(a),D=d.multiplyBy(1+h).subtract(a);
+ function locate(geo){const p=L.CRS.EPSG3857.project(geoLL(geo)),q=p.subtract(a),U=B.subtract(p.multiplyBy(g)),V=D.subtract(p.multiplyBy(h)),k=U.x*V.y-U.y*V.x;if(Math.abs(k)<1e-9)return null;return [(q.x*V.y-q.y*V.x)/k*r.size[0],(U.x*q.y-U.y*q.x)/k*r.size[1]]}
+ const candidates=cityGroups().flat().flatMap(name=>{const qid=buildings[name]?.[3]||'',geo=geoByQ[qid]||geoByName[name];if(!geo)return [];const p=locate(geo);return p&&p.every((x,i)=>Number.isFinite(x)&&x>=0&&x<=r.size[i])?[{name,qid,p}]:[]});
+ const island=document.createElement('section');island.id='spatialIsland';island.setAttribute('aria-label','Suggeriments d’edificis');host.append(island);
+ const toggle=button('tools','Suggeriments',()=>{island.hidden=!island.hidden;if(!island.hidden)update()});
+ let timer,closed=false,version=0;const cache=new Map();
+ async function details(qid){if(!/^Q\d+$/.test(qid))return {};if(!cache.has(qid))cache.set(qid,(async()=>{try{const res=await fetch('https://www.wikidata.org/wiki/Special:EntityData/'+qid+'.json',{signal:AbortSignal.timeout(9000)});if(!res.ok)return {};const e=(await res.json()).entities[qid],claims=e.claims||{},image=claims.P18?.[0]?.mainsnak?.datavalue?.value;const year=k=>{const t=claims[k]?.[0]?.mainsnak?.datavalue?.value;return t?.precision>=9?Number(t.time.match(/^([+-]\d+)-/)?.[1]):null};return {image,from:year('P571'),until:year('P576')}}catch{return {}}})());return cache.get(qid)}
+ function update(){if(closed||map!==m||r!==record||island.hidden)return;const token=++version;island.replaceChildren();const header=document.createElement('div');header.className='spatialHead';header.textContent='Edificis en aquesta zona';const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Amaga suggeriments');close.onclick=()=>island.hidden=true;header.append(close);island.append(header);
+ const bounds=m.getBounds(),center=m.getCenter(),used=new Set(r.zones.map(z=>clean(z.name)));const visible=candidates.filter(x=>!used.has(clean(x.name))&&bounds.contains(ll(x.p))).sort((x,y)=>center.distanceTo(L.latLng(ll(x.p)))-center.distanceTo(L.latLng(ll(y.p))));
+ const note=document.createElement('small');note.textContent=visible.length+' coincidències geogràfiques · per verificar';island.append(note);if(zoneIndex!==null){note.textContent='Desa o cancel·la el contorn per continuar.';return}if(!visible.length)return;
+ const list=document.createElement('div');list.className='spatialList';island.append(list);const date=Number(String(r.year||'').match(/\b\d{4}\b/)?.[0]);
+ for(const item of visible.slice(0,12)){const row=document.createElement('div');row.className='spatialRow';const label=document.createElement('div');label.textContent=item.name;const meta=document.createElement('small');meta.textContent='Posició aproximada';label.append(meta);const add=document.createElement('button');add.textContent='Dibuixa';add.onclick=()=>{if(zoneIndex!==null)return;selectZone(-1,item.name);if(zoneIndex!==-1)return;draft.name=draft.selection=item.name;draft.qid=item.qid;save();zoneEditor();draw();msg('Identificació suggerida. Verifica-la a la làmina i dibuixa el contorn.');};row.append(label,add);list.append(row);if(item.qid){const link=document.createElement('a');link.href='https://www.wikidata.org/wiki/'+item.qid;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Wikidata';label.append(link);details(item.qid).then(info=>{if(closed||token!==version)return;if(date&&((info.from&&info.from>date)||(info.until&&info.until<date))){meta.textContent='Cronologia incompatible o incerta · revisa';row.style.opacity='.65'}if(typeof info.image==='string'){const a=document.createElement('a');a.href='https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(info.image);a.target='_blank';a.rel='noopener noreferrer';a.title='Imatge de referència · autoria i llicència a Commons';const img=document.createElement('img');img.alt='Referència: '+item.name;img.loading='lazy';img.src='https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(info.image)+'?width=160';img.onerror=()=>a.remove();a.append(img);row.prepend(a)}})}}
+ }
+ const schedule=()=>{clearTimeout(timer);timer=setTimeout(update,250)};m.on('moveend zoomend resize',schedule);document.addEventListener('atles-contour',schedule);m.on('unload',()=>{closed=true;clearTimeout(timer);document.removeEventListener('atles-contour',schedule);island.remove()});update();
+}
+const spatialStyle=document.createElement('style');spatialStyle.textContent=`#spatialIsland{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:900;width:min(340px,75%);background:#242624ed;color:#eee;border:1px solid #666;border-radius:14px;padding:12px;box-shadow:0 5px 22px #0007;backdrop-filter:blur(12px)}#spatialIsland[hidden]{display:none} .spatialHead,.spatialRow{display:flex;align-items:center;gap:9px;justify-content:space-between}.spatialHead{font-weight:650}.spatialList{max-height:220px;overflow:auto}.spatialRow{border-top:1px solid #555;padding:8px 0;font-size:13px}.spatialRow>div{flex:1}.spatialRow small,.spatialRow a{display:block;font-size:11px;color:#ccc}.spatialRow img{width:52px;height:52px;object-fit:cover;border-radius:6px}#spatialIsland small{font-size:11px;color:#bbb}`;document.head.append(spatialStyle);
 
 start();
 
