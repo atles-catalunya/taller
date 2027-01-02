@@ -1,0 +1,46 @@
+name: Taller · macOS
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'taller-v*'
+permissions:
+  contents: read
+concurrency:
+  group: taller-macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Universal macOS (.dmg)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+      - run: npm ci
+      - run: npm run prepare:desktop
+      - run: node --check frontend/native-bridge.js && node --check frontend/desktop.js
+      - run: npm run build -- --target universal-apple-darwin --bundles dmg
+      - name: Verify built installer
+        run: |
+          find src-tauri/target/universal-apple-darwin/release/bundle/dmg -name '*.dmg' -print
+          test -n "$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -name '*.dmg' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Taller-macOS-universal
+          path: desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
